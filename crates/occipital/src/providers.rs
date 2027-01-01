@@ -19,10 +19,10 @@ use crate::keys::Keys;
 /// One ranked search hit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchResult {
-    pub title:   String,
-    pub url:     String,
+    pub title: String,
+    pub url: String,
     pub snippet: String,
-    pub rank:    usize,
+    pub rank: usize,
 }
 
 #[async_trait]
@@ -46,7 +46,9 @@ pub fn provider_for(cfg: &Config, keys: &Keys) -> Box<dyn SearchProvider> {
         "searxng" => match &cfg.searxng_url {
             Some(base) => Box::new(SearxNG { base: base.clone() }),
             None => {
-                tracing::warn!("searxng selected but OCCIPITAL_SEARXNG_URL unset — using duckduckgo");
+                tracing::warn!(
+                    "searxng selected but OCCIPITAL_SEARXNG_URL unset — using duckduckgo"
+                );
                 Box::new(DuckDuckGo)
             }
         },
@@ -109,16 +111,25 @@ fn parse_ddg(html: &str, limit: usize) -> Vec<SearchResult> {
         if out.len() >= limit {
             break;
         }
-        let Some(a) = res.select(&link_sel).next() else { continue };
+        let Some(a) = res.select(&link_sel).next() else {
+            continue;
+        };
         let title = a.text().collect::<String>().trim().to_string();
-        let Some(real) = ddg_real_url(a.value().attr("href").unwrap_or("")) else { continue };
+        let Some(real) = ddg_real_url(a.value().attr("href").unwrap_or("")) else {
+            continue;
+        };
         let snippet = res
             .select(&snippet_sel)
             .next()
             .map(|s| s.text().collect::<String>().trim().to_string())
             .unwrap_or_default();
         let rank = out.len();
-        out.push(SearchResult { title, url: real, snippet, rank });
+        out.push(SearchResult {
+            title,
+            url: real,
+            snippet,
+            rank,
+        });
     }
     if out.is_empty() {
         tracing::debug!("duckduckgo: no results parsed (markup drift or empty query?)");
@@ -129,7 +140,10 @@ fn parse_ddg(html: &str, limit: usize) -> Vec<SearchResult> {
 /// DuckDuckGo wraps each result URL in a `/l/?uddg=<encoded>` redirect; unwrap
 /// it to the real destination. A direct http(s) href is taken as-is.
 fn ddg_real_url(href: &str) -> Option<String> {
-    let resolved = Url::parse("https://html.duckduckgo.com/").ok()?.join(href).ok()?;
+    let resolved = Url::parse("https://html.duckduckgo.com/")
+        .ok()?
+        .join(href)
+        .ok()?;
     if let Some((_, v)) = resolved.query_pairs().find(|(k, _)| k == "uddg") {
         return Some(v.into_owned()); // query_pairs already percent-decodes
     }
@@ -174,10 +188,10 @@ fn parse_searxng(json: &Value, limit: usize) -> Vec<SearchResult> {
                 .filter_map(|r| {
                     let url = r["url"].as_str()?.to_string();
                     Some(SearchResult {
-                        title:   r["title"].as_str().unwrap_or("").to_string(),
+                        title: r["title"].as_str().unwrap_or("").to_string(),
                         url,
                         snippet: r["content"].as_str().unwrap_or("").to_string(),
-                        rank:    0, // filled below
+                        rank: 0, // filled below
                     })
                 })
                 .take(limit)
@@ -206,7 +220,12 @@ impl SearchProvider for Brave {
     fn name(&self) -> &str {
         "brave"
     }
-    async fn search(&self, fetcher: &dyn Fetcher, query: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+    async fn search(
+        &self,
+        fetcher: &dyn Fetcher,
+        query: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SearchResult>> {
         let url = Url::parse_with_params(
             "https://api.search.brave.com/res/v1/web/search",
             &[("q", query), ("count", &limit.to_string())],
@@ -230,15 +249,18 @@ fn parse_brave(json: &Value, limit: usize) -> Vec<SearchResult> {
             arr.iter()
                 .filter_map(|r| {
                     Some(SearchResult {
-                        title:   r["title"].as_str().unwrap_or("").to_string(),
-                        url:     r["url"].as_str()?.to_string(),
+                        title: r["title"].as_str().unwrap_or("").to_string(),
+                        url: r["url"].as_str()?.to_string(),
                         snippet: r["description"].as_str().unwrap_or("").to_string(),
-                        rank:    0,
+                        rank: 0,
                     })
                 })
                 .take(limit)
                 .enumerate()
-                .map(|(i, mut r)| { r.rank = i; r })
+                .map(|(i, mut r)| {
+                    r.rank = i;
+                    r
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -254,14 +276,24 @@ impl SearchProvider for Tavily {
     fn name(&self) -> &str {
         "tavily"
     }
-    async fn search(&self, fetcher: &dyn Fetcher, query: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+    async fn search(
+        &self,
+        fetcher: &dyn Fetcher,
+        query: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SearchResult>> {
         let body = serde_json::json!({
             "api_key": self.key,
             "query": query,
             "max_results": limit,
         })
         .to_string();
-        let resp = fetcher.request(HttpRequest::post_json("https://api.tavily.com/search", body.into_bytes())).await?;
+        let resp = fetcher
+            .request(HttpRequest::post_json(
+                "https://api.tavily.com/search",
+                body.into_bytes(),
+            ))
+            .await?;
         Ok(parse_tavily(&serde_json::from_slice(&resp.body)?, limit))
     }
 }
@@ -273,15 +305,18 @@ fn parse_tavily(json: &Value, limit: usize) -> Vec<SearchResult> {
             arr.iter()
                 .filter_map(|r| {
                     Some(SearchResult {
-                        title:   r["title"].as_str().unwrap_or("").to_string(),
-                        url:     r["url"].as_str()?.to_string(),
+                        title: r["title"].as_str().unwrap_or("").to_string(),
+                        url: r["url"].as_str()?.to_string(),
                         snippet: r["content"].as_str().unwrap_or("").to_string(),
-                        rank:    0,
+                        rank: 0,
                     })
                 })
                 .take(limit)
                 .enumerate()
-                .map(|(i, mut r)| { r.rank = i; r })
+                .map(|(i, mut r)| {
+                    r.rank = i;
+                    r
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -297,7 +332,12 @@ impl SearchProvider for Bing {
     fn name(&self) -> &str {
         "bing"
     }
-    async fn search(&self, fetcher: &dyn Fetcher, query: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+    async fn search(
+        &self,
+        fetcher: &dyn Fetcher,
+        query: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SearchResult>> {
         let url = Url::parse_with_params(
             "https://api.bing.microsoft.com/v7.0/search",
             &[("q", query), ("count", &limit.to_string())],
@@ -318,15 +358,18 @@ fn parse_bing(json: &Value, limit: usize) -> Vec<SearchResult> {
             arr.iter()
                 .filter_map(|r| {
                     Some(SearchResult {
-                        title:   r["name"].as_str().unwrap_or("").to_string(),
-                        url:     r["url"].as_str()?.to_string(),
+                        title: r["name"].as_str().unwrap_or("").to_string(),
+                        url: r["url"].as_str()?.to_string(),
                         snippet: r["snippet"].as_str().unwrap_or("").to_string(),
-                        rank:    0,
+                        rank: 0,
                     })
                 })
                 .take(limit)
                 .enumerate()
-                .map(|(i, mut r)| { r.rank = i; r })
+                .map(|(i, mut r)| {
+                    r.rank = i;
+                    r
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -357,7 +400,10 @@ mod tests {
         let results = parse_ddg(DDG_HTML, 10);
         assert_eq!(results.len(), 2);
         assert_eq!(results[0].title, "The Rust Language");
-        assert_eq!(results[0].url, "https://example.com/rust", "uddg decoded to the real URL");
+        assert_eq!(
+            results[0].url, "https://example.com/rust",
+            "uddg decoded to the real URL"
+        );
         assert_eq!(results[0].snippet, "A language empowering everyone.");
         assert_eq!(results[0].rank, 0);
         assert_eq!(results[1].url, "https://doc.rust-lang.org/book/");
@@ -410,8 +456,13 @@ mod tests {
     impl Fetcher for Recorder {
         async fn get(&self, url: &str) -> anyhow::Result<FetchResponse> {
             Ok(FetchResponse {
-                final_url: url.into(), status: 200, content_type: None,
-                etag: None, last_modified: None, body: self.body.clone(), source: Source::Network,
+                final_url: url.into(),
+                status: 200,
+                content_type: None,
+                etag: None,
+                last_modified: None,
+                body: self.body.clone(),
+                source: Source::Network,
             })
         }
         async fn request(&self, req: HttpRequest) -> anyhow::Result<FetchResponse> {
@@ -424,11 +475,22 @@ mod tests {
     #[tokio::test]
     async fn brave_sends_key_header_bypasses_robots_and_parses() {
         let body = br#"{"web":{"results":[{"title":"Rust","url":"https://rust-lang.org","description":"d"}]}}"#.to_vec();
-        let rec = Recorder { body, last: Mutex::new(None) };
-        let results = Brave { key: "K".into() }.search(&rec, "rust", 3).await.unwrap();
+        let rec = Recorder {
+            body,
+            last: Mutex::new(None),
+        };
+        let results = Brave { key: "K".into() }
+            .search(&rec, "rust", 3)
+            .await
+            .unwrap();
         assert_eq!(results[0].url, "https://rust-lang.org");
         let req = rec.last.lock().unwrap().clone().unwrap();
-        assert!(req.headers.iter().any(|(k, v)| k == "x-subscription-token" && v == "K"), "sends the key header");
+        assert!(
+            req.headers
+                .iter()
+                .any(|(k, v)| k == "x-subscription-token" && v == "K"),
+            "sends the key header"
+        );
         assert!(req.url.contains("api.search.brave.com"));
         assert!(!req.robots, "a provider API call is not robots-gated");
     }
@@ -436,13 +498,24 @@ mod tests {
     #[tokio::test]
     async fn tavily_posts_json_with_the_key() {
         let body = br#"{"results":[{"title":"T","url":"https://t.test","content":"c"}]}"#.to_vec();
-        let rec = Recorder { body, last: Mutex::new(None) };
-        let results = Tavily { key: "SECRET".into() }.search(&rec, "q", 2).await.unwrap();
+        let rec = Recorder {
+            body,
+            last: Mutex::new(None),
+        };
+        let results = Tavily {
+            key: "SECRET".into(),
+        }
+        .search(&rec, "q", 2)
+        .await
+        .unwrap();
         assert_eq!(results[0].url, "https://t.test");
         let req = rec.last.lock().unwrap().clone().unwrap();
         assert_eq!(req.method, crate::fetch::Method::Post);
         let sent = String::from_utf8(req.body.unwrap()).unwrap();
-        assert!(sent.contains("SECRET") && sent.contains("\"query\":\"q\""), "key+query in body: {sent}");
+        assert!(
+            sent.contains("SECRET") && sent.contains("\"query\":\"q\""),
+            "key+query in body: {sent}"
+        );
     }
 
     #[test]
@@ -469,8 +542,16 @@ mod tests {
         cfg.search_provider = "brave".into();
         let dir = tempfile::TempDir::new().unwrap();
         let mut keys = Keys::load(&dir.path().join("k.json"));
-        assert_eq!(provider_for(&cfg, &keys).name(), "duckduckgo", "no key → graceful fallback");
+        assert_eq!(
+            provider_for(&cfg, &keys).name(),
+            "duckduckgo",
+            "no key → graceful fallback"
+        );
         keys.set("brave", "K");
-        assert_eq!(provider_for(&cfg, &keys).name(), "brave", "key present → keyed provider");
+        assert_eq!(
+            provider_for(&cfg, &keys).name(),
+            "brave",
+            "key present → keyed provider"
+        );
     }
 }

@@ -21,12 +21,12 @@ use std::time::{Duration, Instant};
 use rand::Rng;
 
 pub struct DomainLimiter {
-    interval:    Duration,
+    interval: Duration,
     jitter_frac: f64,
     /// domain key → earliest `Instant` the next request to it may be scheduled.
     next_allowed: Mutex<HashMap<String, Instant>>,
     /// domain key → a *raised* interval (robots `Crawl-delay`).
-    overrides:    Mutex<HashMap<String, Duration>>,
+    overrides: Mutex<HashMap<String, Duration>>,
 }
 
 impl DomainLimiter {
@@ -54,7 +54,10 @@ impl DomainLimiter {
         if interval <= previous {
             return false;
         }
-        self.overrides.lock().unwrap().insert(key.to_string(), interval);
+        self.overrides
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), interval);
         // A slot already reserved under the *shorter* interval would let the
         // very next request land before the site's requested spacing — push it
         // out by the difference. (Learning a Crawl-delay from robots.txt always
@@ -119,20 +122,83 @@ impl DomainLimiter {
 /// their own budget rather than queueing behind each other.
 const MULTI_LABEL_SUFFIXES: &[&str] = &[
     // ccTLD second levels
-    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk", "sch.uk",
-    "com.au", "net.au", "org.au", "edu.au", "gov.au", "id.au",
-    "co.nz", "net.nz", "org.nz", "govt.nz",
-    "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp",
-    "co.kr", "or.kr", "co.za", "org.za", "co.il", "co.th", "in.th",
-    "co.id", "or.id", "co.in", "net.in", "org.in", "gov.in", "ac.in",
-    "com.br", "net.br", "org.br", "gov.br", "com.ar", "com.mx", "com.co",
-    "com.pe", "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn",
-    "com.hk", "com.sg", "com.my", "com.ph", "com.vn", "com.tw", "com.tr",
-    "com.pk", "com.ua", "com.pl", "com.ru", "com.es", "com.pt", "com.gr",
+    "co.uk",
+    "org.uk",
+    "ac.uk",
+    "gov.uk",
+    "me.uk",
+    "net.uk",
+    "sch.uk",
+    "com.au",
+    "net.au",
+    "org.au",
+    "edu.au",
+    "gov.au",
+    "id.au",
+    "co.nz",
+    "net.nz",
+    "org.nz",
+    "govt.nz",
+    "co.jp",
+    "or.jp",
+    "ne.jp",
+    "ac.jp",
+    "go.jp",
+    "co.kr",
+    "or.kr",
+    "co.za",
+    "org.za",
+    "co.il",
+    "co.th",
+    "in.th",
+    "co.id",
+    "or.id",
+    "co.in",
+    "net.in",
+    "org.in",
+    "gov.in",
+    "ac.in",
+    "com.br",
+    "net.br",
+    "org.br",
+    "gov.br",
+    "com.ar",
+    "com.mx",
+    "com.co",
+    "com.pe",
+    "com.cn",
+    "net.cn",
+    "org.cn",
+    "gov.cn",
+    "edu.cn",
+    "com.hk",
+    "com.sg",
+    "com.my",
+    "com.ph",
+    "com.vn",
+    "com.tw",
+    "com.tr",
+    "com.pk",
+    "com.ua",
+    "com.pl",
+    "com.ru",
+    "com.es",
+    "com.pt",
+    "com.gr",
     // shared hosting / platform suffixes (distinct tenants = distinct budgets)
-    "github.io", "gitlab.io", "pages.dev", "workers.dev", "vercel.app",
-    "netlify.app", "herokuapp.com", "appspot.com", "azurewebsites.net",
-    "blogspot.com", "wordpress.com", "readthedocs.io", "sourceforge.net",
+    "github.io",
+    "gitlab.io",
+    "pages.dev",
+    "workers.dev",
+    "vercel.app",
+    "netlify.app",
+    "herokuapp.com",
+    "appspot.com",
+    "azurewebsites.net",
+    "blogspot.com",
+    "wordpress.com",
+    "readthedocs.io",
+    "sourceforge.net",
 ];
 
 /// The rate-limit bucket key for a host: its registrable domain (eTLD+1), so
@@ -187,7 +253,10 @@ mod tests {
         let earliest = now + Duration::from_millis(200);
         let (sched, wait) = schedule(Some(earliest), now);
         assert_eq!(sched, earliest);
-        assert!((wait.as_millis() as i64 - 200).abs() <= 1, "waits ~200ms, got {wait:?}");
+        assert!(
+            (wait.as_millis() as i64 - 200).abs() <= 1,
+            "waits ~200ms, got {wait:?}"
+        );
     }
 
     #[test]
@@ -219,7 +288,10 @@ mod tests {
         }
         for w in stamps.windows(2) {
             let gap = w[1].duration_since(w[0]);
-            assert!(gap >= Duration::from_millis(45), "gap {gap:?} below the 50ms interval");
+            assert!(
+                gap >= Duration::from_millis(45),
+                "gap {gap:?} below the 50ms interval"
+            );
         }
     }
 
@@ -233,7 +305,10 @@ mod tests {
         }
         for w in stamps.windows(2) {
             let gap = w[1].duration_since(w[0]);
-            assert!(gap >= Duration::from_millis(45), "jitter must add, never subtract: {gap:?}");
+            assert!(
+                gap >= Duration::from_millis(45),
+                "jitter must add, never subtract: {gap:?}"
+            );
         }
     }
 
@@ -241,7 +316,11 @@ mod tests {
     fn registrable_domain_groups_subdomains_and_respects_known_suffixes() {
         assert_eq!(registrable_domain("www.example.com"), "example.com");
         assert_eq!(registrable_domain("api.cdn.example.com"), "example.com");
-        assert_eq!(registrable_domain("Example.COM."), "example.com", "normalized");
+        assert_eq!(
+            registrable_domain("Example.COM."),
+            "example.com",
+            "normalized"
+        );
         assert_eq!(registrable_domain("example.com"), "example.com");
         assert_eq!(registrable_domain("localhost"), "localhost");
         // Multi-label suffixes: news.bbc.co.uk must NOT collapse to "co.uk".
@@ -259,15 +338,23 @@ mod tests {
         // Configured pace: 20 req/s (50ms). A site asking for 200ms wins.
         let lim = DomainLimiter::new(20.0, 0.0);
         assert!(lim.set_min_interval("slow.test", Duration::from_millis(200)));
-        assert!(!lim.set_min_interval("slow.test", Duration::from_millis(100)),
-                "a shorter request never loosens an existing override");
-        assert!(!lim.set_min_interval("fast.test", Duration::from_millis(10)),
-                "a site asking to be hit faster than our pace is ignored");
+        assert!(
+            !lim.set_min_interval("slow.test", Duration::from_millis(100)),
+            "a shorter request never loosens an existing override"
+        );
+        assert!(
+            !lim.set_min_interval("fast.test", Duration::from_millis(10)),
+            "a site asking to be hit faster than our pace is ignored"
+        );
 
         let start = Instant::now();
         lim.throttle("slow.test").await;
         lim.throttle("slow.test").await;
-        assert!(start.elapsed() >= Duration::from_millis(190), "crawl-delay honored: {:?}", start.elapsed());
+        assert!(
+            start.elapsed() >= Duration::from_millis(190),
+            "crawl-delay honored: {:?}",
+            start.elapsed()
+        );
 
         // The real sequence: a request goes out (reserving a slot at the old
         // pace), *then* robots.txt reveals the Crawl-delay. The already-reserved
@@ -286,15 +373,25 @@ mod tests {
         let start = Instant::now();
         lim.throttle("fast.test").await;
         lim.throttle("fast.test").await;
-        assert!(start.elapsed() < Duration::from_millis(150), "unaffected domain keeps our pace");
+        assert!(
+            start.elapsed() < Duration::from_millis(150),
+            "unaffected domain keeps our pace"
+        );
     }
 
     #[tokio::test]
     async fn throttle_reports_the_wait_it_imposed() {
         let lim = DomainLimiter::new(10.0, 0.0); // 100ms
-        assert_eq!(lim.throttle("x.test").await, Duration::ZERO, "first request is free");
+        assert_eq!(
+            lim.throttle("x.test").await,
+            Duration::ZERO,
+            "first request is free"
+        );
         let waited = lim.throttle("x.test").await;
-        assert!(waited >= Duration::from_millis(90), "second waited ~100ms, reported {waited:?}");
+        assert!(
+            waited >= Duration::from_millis(90),
+            "second waited ~100ms, reported {waited:?}"
+        );
     }
 
     #[tokio::test]
@@ -303,6 +400,9 @@ mod tests {
         let start = Instant::now();
         lim.throttle("a.example").await;
         lim.throttle("b.example").await; // different key → no wait
-        assert!(start.elapsed() < Duration::from_millis(100), "distinct domains are independent");
+        assert!(
+            start.elapsed() < Duration::from_millis(100),
+            "distinct domains are independent"
+        );
     }
 }

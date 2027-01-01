@@ -2,19 +2,20 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use occipital::{Config, Engine};
+use serde_json::json;
+use tokio::sync::Mutex;
 use tracing::info;
 
 mod dispatch;
+mod slm_relay;
 mod tools;
 mod transport;
 
+use slm_relay::{McpProfile, SlmBrowseState};
 use transport::StdioTransport;
 
 /// occipital-mcp — MCP-over-stdio server exposing the Occipital web tool surface
-/// (`web_search` / `web_fetch` / `web_recall` / `web_save` / `web_forget`).
-///
-/// `web_search` + `web_fetch` are live (Phase 3); `web_recall` / `web_save` /
-/// `web_forget` return an honest not-implemented error until the cache phases.
+/// (`--profile=full`: 10 tools; `--profile=slm`: 2 compact SLM verbs `web_search` + `web_read`).
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -22,17 +23,21 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr) // stdout is reserved for JSON-RPC; logs → stderr
         .init();
 
+    let cli_args: Vec<String> = std::env::args().collect();
+    let env_prof = std::env::var("OCCIPITAL_MCP_PROFILE").ok();
+    let profile = McpProfile::from_args_and_env(&cli_args, env_prof.as_deref())
+        .map_err(|e| anyhow::anyhow!(e))?;
+
     let config = Config::from_env()?;
     let engine = Arc::new(Engine::from_config(&config)?);
+    let browse = Arc::new(Mutex::new(SlmBrowseState::default()));
     info!(
         tier = ?config.tier(),
+        profile = ?profile,
         provider = %engine.provider_name(),
         "occipital-mcp starting"
     );
 
-    // Background auto-curation (OCCIPITAL_AUTO_DISTILL=local|on): periodically
-    // sweep pending pages through the distiller so the knowledge base grows as
-    // the agent reads. Bounded per tick + budget-capped inside the engine.
     if engine.auto_curation() {
         let e = Arc::clone(&engine);
         let interval = config.curate.auto_interval_secs;
@@ -55,18 +60,10 @@ async fn main() -> Result<()> {
     }
 
     let mut transport = StdioTransport::new();
+    let mut initialized = false;
 
-    // MCP initialize handshake — guard on the method so a non-initialize first
-    // message gets a proper method_not_found, not an init response.
-    let init_req = transport.read().await?;
-    let init_resp = if init_req["method"].as_str() == Some("initialize") {
-        dispatch::handle_initialize(&init_req)
-    } else {
-        tracing::warn!("first message was not 'initialize': {:?}", init_req["method"]);
-        dispatch::method_not_found(&init_req)
-    };
-    transport.write(&init_resp).await?;
-
+    // Handle `initialize` and `ping` inside the main frame loop (`initialized` guard)
+    // so Antigravity CLI's `server/discover` probe before `initialize` succeeds cleanly.
     loop {
         match transport.read().await {
             Err(e) => {
@@ -78,16 +75,37 @@ async fn main() -> Result<()> {
             }
             Ok(msg) => {
                 // Notifications carry no "id" — never respond to them.
-                let is_notification = msg["id"].is_null()
-                    || msg["method"].as_str().map(|m| m.starts_with("notifications/")).unwrap_or(false);
+                let is_notification = msg.get("id").is_none()
+                    || msg["id"].is_null()
+                    || msg["method"]
+                        .as_str()
+                        .is_some_and(|m| m.starts_with("notifications/"));
                 if is_notification {
                     continue;
                 }
 
-                let method = msg["method"].as_str().unwrap_or("").to_string();
-                let resp = match method.as_str() {
-                    "tools/list" => dispatch::tools_list(&msg),
-                    "tools/call" => dispatch::dispatch_tool(msg, Arc::clone(&engine)).await,
+                let method = msg["method"].as_str().unwrap_or("");
+                let resp = match method {
+                    "initialize" => {
+                        initialized = true;
+                        dispatch::handle_initialize(&msg)
+                    }
+                    "ping" => json!({
+                        "jsonrpc": "2.0",
+                        "id": msg["id"],
+                        "result": {}
+                    }),
+                    _ if !initialized => dispatch::method_not_found(&msg),
+                    "tools/list" => dispatch::tools_list_for_profile(&msg, profile),
+                    "tools/call" => {
+                        dispatch::dispatch_tool_for_profile(
+                            msg,
+                            Arc::clone(&engine),
+                            profile,
+                            Arc::clone(&browse),
+                        )
+                        .await
+                    }
                     _ => dispatch::method_not_found(&msg),
                 };
                 transport.write(&resp).await?;

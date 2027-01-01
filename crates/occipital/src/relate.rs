@@ -77,8 +77,8 @@ pub fn related_pages(target: &DistillMeta, all: &[DistillMeta], limit: usize) ->
                 .filter(|t| t_tags.contains(&norm(t)))
                 .cloned()
                 .collect();
-            let score =
-                shared_entities.len() as f32 * ENTITY_WEIGHT + shared_tags.len() as f32 * TAG_WEIGHT;
+            let score = shared_entities.len() as f32 * ENTITY_WEIGHT
+                + shared_tags.len() as f32 * TAG_WEIGHT;
             if score == 0.0 {
                 return None;
             }
@@ -137,7 +137,11 @@ mod tests {
         let all = vec![target.clone(), meta("https://c", &["Rust"], &["web"])];
         let r = related_pages(&target, &all, 10);
         assert_eq!(r.len(), 1);
-        assert_eq!(r[0].shared_entities, vec!["Rust"], "candidate's casing survives");
+        assert_eq!(
+            r[0].shared_entities,
+            vec!["Rust"],
+            "candidate's casing survives"
+        );
         assert_eq!(r[0].shared_tags, vec!["web"]);
         assert_eq!(r[0].score, 3.0);
     }
@@ -154,10 +158,10 @@ mod tests {
         let target = meta("https://t", &["A", "B"], &["x"]);
         let all = vec![
             target.clone(),
-            meta("https://both", &["A", "B"], &[]),   // 4.0
-            meta("https://one-b", &["B"], &[]),       // 2.0 — url ties break lexically
-            meta("https://one-a", &["A"], &[]),       // 2.0
-            meta("https://tag", &[], &["x"]),         // 1.0
+            meta("https://both", &["A", "B"], &[]), // 4.0
+            meta("https://one-b", &["B"], &[]),     // 2.0 — url ties break lexically
+            meta("https://one-a", &["A"], &[]),     // 2.0
+            meta("https://tag", &[], &["x"]),       // 1.0
         ];
         let r = related_pages(&target, &all, 3);
         assert_eq!(

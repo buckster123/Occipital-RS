@@ -41,6 +41,9 @@ use crate::extract::Page;
 const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 /// Default Ollama curation model — small, text-only, widely pulled.
 const DEFAULT_OLLAMA_MODEL: &str = "llama3.2";
+/// Default local `ApexRouter-RS` / OpenAI-compatible curation endpoint (`10W` NPU / Vulkan).
+const DEFAULT_OPENAI_URL: &str = "http://127.0.0.1:8888/v1";
+const DEFAULT_OPENAI_MODEL: &str = "dory-npu";
 /// Cheapest Anthropic model that distills well.
 const DEFAULT_ANTHROPIC_MODEL: &str = "claude-haiku-4-5";
 /// Body cap fed to the model (chars) — bounds cost per page.
@@ -82,10 +85,12 @@ impl AutoDistill {
 /// Which transport distillation uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CurateBackend {
-    /// Prefer a reachable Ollama, fall back to Anthropic.
+    /// Prefer reachable local `ApexRouter`/OpenAI or Ollama, fall back to Anthropic.
     Auto,
     /// Local or LAN Ollama only.
     Ollama,
+    /// `ApexRouter-RS` (`:8888/v1`), `FastFlowLM` (`:52625/v1`), or OpenAI-compatible `/v1/chat/completions`.
+    OpenAi,
     /// External Anthropic API only.
     Anthropic,
     /// Curation disabled — `web_distill` returns an honest error.
@@ -96,6 +101,7 @@ impl CurateBackend {
     pub fn parse(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "ollama" | "lan" | "local" => Self::Ollama,
+            "openai" | "openai_compat" | "apexrouter" | "router" | "npu" => Self::OpenAi,
             "anthropic" | "api" | "external" => Self::Anthropic,
             "off" | "none" | "0" | "false" | "disabled" => Self::Off,
             _ => Self::Auto,
@@ -110,6 +116,10 @@ pub struct CurateConfig {
     /// Ollama base URL (no trailing slash). Point at a LAN node for tier (b).
     pub ollama_url: String,
     pub ollama_model: String,
+    /// OpenAI-compatible / `ApexRouter` `/v1` base URL (default `http://127.0.0.1:8888/v1`).
+    pub openai_url: String,
+    pub openai_model: String,
+    pub openai_key: Option<String>,
     pub anthropic_key: Option<String>,
     pub anthropic_model: String,
     /// Background curation mode (default off — see [`AutoDistill`]).
@@ -127,6 +137,9 @@ impl Default for CurateConfig {
             backend: CurateBackend::Auto,
             ollama_url: DEFAULT_OLLAMA_URL.to_string(),
             ollama_model: DEFAULT_OLLAMA_MODEL.to_string(),
+            openai_url: DEFAULT_OPENAI_URL.to_string(),
+            openai_model: DEFAULT_OPENAI_MODEL.to_string(),
+            openai_key: None,
             anthropic_key: None,
             anthropic_model: DEFAULT_ANTHROPIC_MODEL.to_string(),
             auto: AutoDistill::Off,
@@ -146,6 +159,14 @@ impl CurateConfig {
             .unwrap_or_else(|_| DEFAULT_OLLAMA_URL.to_string());
         let ollama_model = std::env::var("OCCIPITAL_CURATE_MODEL")
             .unwrap_or_else(|_| DEFAULT_OLLAMA_MODEL.to_string());
+        let openai_url = std::env::var("OCCIPITAL_OPENAI_URL")
+            .unwrap_or_else(|_| DEFAULT_OPENAI_URL.to_string());
+        let openai_model = std::env::var("OCCIPITAL_OPENAI_MODEL")
+            .unwrap_or_else(|_| DEFAULT_OPENAI_MODEL.to_string());
+        let openai_key = std::env::var("OCCIPITAL_OPENAI_KEY")
+            .or_else(|_| std::env::var("OPENAI_API_KEY"))
+            .ok()
+            .filter(|k| !k.trim().is_empty());
         let anthropic_key = std::env::var("ANTHROPIC_API_KEY")
             .ok()
             .filter(|k| !k.trim().is_empty());
@@ -157,16 +178,26 @@ impl CurateConfig {
             .map(|s| AutoDistill::parse(&s))
             .unwrap_or(AutoDistill::Off);
         let env_parse = |key: &str, default: u64| -> u64 {
-            std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+            std::env::var(key)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(default)
         };
         Self {
             backend,
             ollama_url: ollama_url.trim_end_matches('/').to_string(),
             ollama_model,
+            openai_url: openai_url.trim_end_matches('/').to_string(),
+            openai_model,
+            openai_key,
             anthropic_key,
             anthropic_model,
             auto,
-            auto_interval_secs: env_parse("OCCIPITAL_AUTO_DISTILL_INTERVAL_SECS", DEFAULT_AUTO_INTERVAL_SECS).max(30),
+            auto_interval_secs: env_parse(
+                "OCCIPITAL_AUTO_DISTILL_INTERVAL_SECS",
+                DEFAULT_AUTO_INTERVAL_SECS,
+            )
+            .max(30),
             auto_cap: env_parse("OCCIPITAL_AUTO_DISTILL_CAP", DEFAULT_AUTO_CAP as u64) as usize,
         }
     }
@@ -216,7 +247,10 @@ pub fn make_auto_distiller(cfg: &CurateConfig) -> Option<std::sync::Arc<dyn Dist
         AutoDistill::Off => None,
         AutoDistill::On => make_distiller(cfg),
         AutoDistill::Local => Some(std::sync::Arc::new(LlmDistiller {
-            cfg: CurateConfig { backend: CurateBackend::Ollama, ..cfg.clone() },
+            cfg: CurateConfig {
+                backend: CurateBackend::Ollama,
+                ..cfg.clone()
+            },
         })),
     }
 }
@@ -231,26 +265,28 @@ impl Distiller for LlmDistiller {
     async fn distill_page(&self, page: &Page) -> Result<Distillation> {
         let prompt = build_prompt(page, MAX_BODY_CHARS);
         match self.cfg.backend {
-            CurateBackend::Off => Err(anyhow!(
-                "curation disabled (OCCIPITAL_CURATE_BACKEND=off)"
-            )),
+            CurateBackend::Off => Err(anyhow!("curation disabled (OCCIPITAL_CURATE_BACKEND=off)")),
             CurateBackend::Ollama => self.distill_ollama(&prompt).await,
+            CurateBackend::OpenAi => self.distill_openai(&prompt).await,
             CurateBackend::Anthropic => self.distill_anthropic(&prompt).await,
             CurateBackend::Auto => match self.distill_ollama(&prompt).await {
                 Ok(d) => Ok(d),
-                Err(ollama_err) => {
-                    if self.cfg.anthropic_key.is_some() {
-                        self.distill_anthropic(&prompt).await.map_err(|api_err| {
-                            anyhow!("curate auto: ollama failed ({ollama_err}); anthropic failed ({api_err})")
-                        })
-                    } else {
-                        Err(anyhow!(
-                            "curate auto: ollama unreachable ({ollama_err}) and no ANTHROPIC_API_KEY \
-                             for fallback. Point OCCIPITAL_CURATE_URL at a reachable Ollama (local \
-                             or LAN), or set ANTHROPIC_API_KEY."
-                        ))
+                Err(ollama_err) => match self.distill_openai(&prompt).await {
+                    Ok(d) => Ok(d),
+                    Err(openai_err) => {
+                        if self.cfg.anthropic_key.is_some() {
+                            self.distill_anthropic(&prompt).await.map_err(|api_err| {
+                                anyhow!(
+                                    "curate auto: ollama failed ({ollama_err}); openai/apexrouter failed ({openai_err}); anthropic failed ({api_err})"
+                                )
+                            })
+                        } else {
+                            Err(anyhow!(
+                                "curate auto: ollama unreachable ({ollama_err}), openai/apexrouter unreachable ({openai_err}), and no ANTHROPIC_API_KEY for fallback."
+                            ))
+                        }
                     }
-                }
+                },
             },
         }
     }
@@ -289,6 +325,49 @@ impl LlmDistiller {
             .ok_or_else(|| anyhow!("ollama: no 'response' field in {data}"))?;
         let parsed = parse_distillation(text)?;
         Ok(parsed.into_distillation(self.cfg.ollama_model.clone(), "ollama"))
+    }
+
+    /// Local `ApexRouter-RS` (`:8888/v1`), `FastFlowLM` (`:52625/v1`), or OpenAI-compatible `/chat/completions`.
+    async fn distill_openai(&self, prompt: &str) -> Result<Distillation> {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(120))
+            .build()?;
+        let base = self.cfg.openai_url.trim_end_matches('/');
+        let url = if base.ends_with("/v1") {
+            format!("{base}/chat/completions")
+        } else {
+            format!("{base}/v1/chat/completions")
+        };
+        let body = json!({
+            "model": self.cfg.openai_model,
+            "max_tokens": 1024,
+            "temperature": 0.2,
+            "reasoning_effort": "none",
+            "messages": [{ "role": "user", "content": prompt }],
+        });
+        let mut req = client.post(&url).json(&body);
+        if let Some(ref key) = self.cfg.openai_key {
+            req = req.bearer_auth(key);
+        }
+        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
+        let status = resp.status();
+        let data: serde_json::Value = resp
+            .json()
+            .await
+            .context("openai/apexrouter response not JSON")?;
+        if !status.is_success() {
+            let msg = data["error"]["message"]
+                .as_str()
+                .or_else(|| data["error"].as_str())
+                .unwrap_or("unknown error");
+            return Err(anyhow!("openai/apexrouter {status}: {msg}"));
+        }
+        let text = data["choices"][0]["message"]["content"]
+            .as_str()
+            .ok_or_else(|| anyhow!("openai/apexrouter: unexpected response: {data}"))?;
+        let parsed = parse_distillation(text)?;
+        Ok(parsed.into_distillation(self.cfg.openai_model.clone(), "openai_compat"))
     }
 
     /// Tier (c): the Anthropic Messages API.
@@ -398,16 +477,25 @@ fn clean_list(items: Vec<String>, cap: usize, lowercase: bool) -> Vec<String> {
 /// code fences around the object (finds the outermost `{…}`); rejects output
 /// with no parseable object or an empty summary. Pure.
 pub fn parse_distillation(text: &str) -> Result<ParsedDistillation> {
-    let start = text
+    let cleaned = if let Some(after_think) =
+        text.trim_start().strip_prefix("<think>").and_then(|rest| {
+            rest.find("</think>")
+                .map(|idx| &rest[idx + "</think>".len()..])
+        }) {
+        after_think
+    } else {
+        text
+    };
+    let start = cleaned
         .find('{')
         .ok_or_else(|| anyhow!("no JSON object in model output"))?;
-    let end = text
+    let end = cleaned
         .rfind('}')
         .ok_or_else(|| anyhow!("no JSON object in model output"))?;
     if end < start {
         return Err(anyhow!("malformed JSON object in model output"));
     }
-    let parsed: ParsedDistillation = serde_json::from_str(&text[start..=end])
+    let parsed: ParsedDistillation = serde_json::from_str(&cleaned[start..=end])
         .map_err(|e| anyhow!("model output is not a valid distillation: {e}"))?;
     if parsed.summary.trim().is_empty() {
         return Err(anyhow!("model returned an empty summary"));
@@ -446,8 +534,15 @@ mod tests {
     fn parses_backend_aliases() {
         assert_eq!(CurateBackend::parse("ollama"), CurateBackend::Ollama);
         assert_eq!(CurateBackend::parse("LAN"), CurateBackend::Ollama);
+        assert_eq!(CurateBackend::parse("apexrouter"), CurateBackend::OpenAi);
+        assert_eq!(CurateBackend::parse("openai"), CurateBackend::OpenAi);
         assert_eq!(CurateBackend::parse("anthropic"), CurateBackend::Anthropic);
         assert_eq!(CurateBackend::parse("api"), CurateBackend::Anthropic);
+
+        // Leading `<think>...</think>` containing draft `{...}` must not hijack `parse_distillation`:
+        let reasoned = "<think>draft {\"summary\": \"\"} check</think>\n{\"summary\": \"Clean final summary.\", \"tags\": [\"Rust\"]}";
+        let p = parse_distillation(reasoned).expect("skips leading think block");
+        assert_eq!(p.summary, "Clean final summary.");
         assert_eq!(CurateBackend::parse("off"), CurateBackend::Off);
         assert_eq!(CurateBackend::parse("disabled"), CurateBackend::Off);
         assert_eq!(CurateBackend::parse("whatever"), CurateBackend::Auto);
@@ -456,9 +551,15 @@ mod tests {
 
     #[test]
     fn off_backend_makes_no_distiller() {
-        let cfg = CurateConfig { backend: CurateBackend::Off, ..Default::default() };
+        let cfg = CurateConfig {
+            backend: CurateBackend::Off,
+            ..Default::default()
+        };
         assert!(make_distiller(&cfg).is_none());
-        assert!(make_distiller(&CurateConfig::default()).is_some(), "auto builds one");
+        assert!(
+            make_distiller(&CurateConfig::default()).is_some(),
+            "auto builds one"
+        );
     }
 
     #[test]
@@ -469,7 +570,11 @@ mod tests {
         assert_eq!(AutoDistill::parse("1"), AutoDistill::On);
         assert_eq!(AutoDistill::parse("off"), AutoDistill::Off);
         assert_eq!(AutoDistill::parse(""), AutoDistill::Off);
-        assert_eq!(AutoDistill::parse("whatever"), AutoDistill::Off, "unknown = off (safe)");
+        assert_eq!(
+            AutoDistill::parse("whatever"),
+            AutoDistill::Off,
+            "unknown = off (safe)"
+        );
     }
 
     #[test]
@@ -477,7 +582,10 @@ mod tests {
         // Default: auto off → no background distiller even with curation on.
         assert!(make_auto_distiller(&CurateConfig::default()).is_none());
         // Auto on → background distiller exists.
-        let on = CurateConfig { auto: AutoDistill::On, ..Default::default() };
+        let on = CurateConfig {
+            auto: AutoDistill::On,
+            ..Default::default()
+        };
         assert!(make_auto_distiller(&on).is_some());
         // Local: exists even when the explicit backend is Anthropic (pinned to
         // ollama internally — never the API).
@@ -534,18 +642,29 @@ mod tests {
             .unwrap()
             .into_distillation("m".into(), "anthropic");
         assert!(d.key_points.is_empty() && d.entities.is_empty() && d.tags.is_empty());
-        assert!(parse_distillation(r#"{"summary":""}"#).is_err(), "empty summary rejected");
+        assert!(
+            parse_distillation(r#"{"summary":""}"#).is_err(),
+            "empty summary rejected"
+        );
         assert!(parse_distillation("no json here at all").is_err());
-        assert!(parse_distillation(r#"{"tags":["x"]}"#).is_err(), "summary required");
+        assert!(
+            parse_distillation(r#"{"tags":["x"]}"#).is_err(),
+            "summary required"
+        );
     }
 
     #[test]
     fn lists_are_trimmed_deduped_capped_and_tags_lowercased() {
         let raw = format!(
             r#"{{"summary":"S.","tags":["Rust"," rust ","RELEASE","", {}]}}"#,
-            (0..20).map(|i| format!("\"t{i}\"")).collect::<Vec<_>>().join(","),
+            (0..20)
+                .map(|i| format!("\"t{i}\""))
+                .collect::<Vec<_>>()
+                .join(","),
         );
-        let d = parse_distillation(&raw).unwrap().into_distillation("m".into(), "ollama");
+        let d = parse_distillation(&raw)
+            .unwrap()
+            .into_distillation("m".into(), "ollama");
         assert_eq!(d.tags[0], "rust");
         assert_eq!(d.tags[1], "release", "dupes+empties dropped, lowercased");
         assert_eq!(d.tags.len(), MAX_TAGS, "capped");
@@ -553,7 +672,12 @@ mod tests {
 
     #[tokio::test]
     async fn off_distiller_errors_honestly() {
-        let d = LlmDistiller { cfg: CurateConfig { backend: CurateBackend::Off, ..Default::default() } };
+        let d = LlmDistiller {
+            cfg: CurateConfig {
+                backend: CurateBackend::Off,
+                ..Default::default()
+            },
+        };
         let err = d.distill_page(&page()).await.unwrap_err().to_string();
         assert!(err.contains("disabled"), "got: {err}");
     }
@@ -561,7 +685,10 @@ mod tests {
     #[tokio::test]
     async fn anthropic_without_key_errors() {
         let d = LlmDistiller {
-            cfg: CurateConfig { backend: CurateBackend::Anthropic, ..Default::default() },
+            cfg: CurateConfig {
+                backend: CurateBackend::Anthropic,
+                ..Default::default()
+            },
         };
         let err = d.distill_page(&page()).await.unwrap_err().to_string();
         assert!(err.contains("ANTHROPIC_API_KEY"), "got: {err}");

@@ -18,7 +18,7 @@ use serde_json::json;
 
 #[derive(Clone)]
 struct AppState {
-    engine:    Arc<Engine>,
+    engine: Arc<Engine>,
     keys_file: PathBuf,
 }
 
@@ -89,7 +89,11 @@ async fn main() -> anyhow::Result<()> {
 struct ApiError(anyhow::Error);
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": self.0.to_string() }))).into_response()
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": self.0.to_string() })),
+        )
+            .into_response()
     }
 }
 impl<E: Into<anyhow::Error>> From<E> for ApiError {
@@ -117,7 +121,7 @@ async fn stats(State(s): State<AppState>) -> Json<serde_json::Value> {
 
 #[derive(Deserialize)]
 struct SearchQ {
-    q:     String,
+    q: String,
     limit: Option<usize>,
     #[serde(default)]
     fresh: bool,
@@ -133,7 +137,7 @@ async fn search(State(s): State<AppState>, Query(q): Query<SearchQ>) -> ApiResul
 
 #[derive(Deserialize)]
 struct FetchQ {
-    url:   String,
+    url: String,
     #[serde(default)]
     fresh: bool,
 }
@@ -168,7 +172,7 @@ async fn dom(State(s): State<AppState>, Query(q): Query<FetchQ>) -> ApiResult {
 
 #[derive(Deserialize)]
 struct ClickBody {
-    url:     String,
+    url: String,
     element: String,
 }
 
@@ -193,7 +197,7 @@ async fn click(State(s): State<AppState>, Json(b): Json<ClickBody>) -> ApiResult
 
 #[derive(Deserialize)]
 struct SubmitBody {
-    url:  String,
+    url: String,
     form: usize,
     #[serde(default)]
     fields: std::collections::BTreeMap<String, String>,
@@ -221,18 +225,20 @@ async fn submit(State(s): State<AppState>, Json(b): Json<SubmitBody>) -> ApiResu
 
 #[derive(Deserialize)]
 struct RecallQ {
-    q:     String,
+    q: String,
     limit: Option<usize>,
 }
 
 async fn recall(State(s): State<AppState>, Query(q): Query<RecallQ>) -> ApiResult {
     let hits = s.engine.recall(&q.q, q.limit).await?;
-    Ok(Json(json!({ "kind": "recall", "query": q.q, "count": hits.len(), "hits": hits })))
+    Ok(Json(
+        json!({ "kind": "recall", "query": q.q, "count": hits.len(), "hits": hits }),
+    ))
 }
 
 #[derive(Deserialize, Default)]
 struct DistillBody {
-    url:   Option<String>,
+    url: Option<String>,
     limit: Option<usize>,
 }
 
@@ -270,12 +276,16 @@ struct UrlQ {
 
 async fn save(State(s): State<AppState>, Query(q): Query<UrlQ>) -> ApiResult {
     let page = s.engine.save(&q.url).await?;
-    Ok(Json(json!({ "status": "saved", "pinned": true, "url": page.url, "title": page.title })))
+    Ok(Json(
+        json!({ "status": "saved", "pinned": true, "url": page.url, "title": page.title }),
+    ))
 }
 
 async fn forget(State(s): State<AppState>, Query(q): Query<UrlQ>) -> ApiResult {
     let removed = s.engine.forget(&q.url)?;
-    Ok(Json(json!({ "status": "ok", "url": q.url, "removed": removed })))
+    Ok(Json(
+        json!({ "status": "ok", "url": q.url, "removed": removed }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -286,7 +296,9 @@ struct LogQ {
 /// `GET /log` — the recent request trail (newest first).
 async fn request_log(State(s): State<AppState>, Query(q): Query<LogQ>) -> ApiResult {
     let rows = s.engine.log(q.limit.unwrap_or(20))?;
-    Ok(Json(json!({ "kind": "log", "count": rows.len(), "requests": rows })))
+    Ok(Json(
+        json!({ "kind": "log", "count": rows.len(), "requests": rows }),
+    ))
 }
 
 async fn gc(State(s): State<AppState>) -> ApiResult {
@@ -296,7 +308,9 @@ async fn gc(State(s): State<AppState>) -> ApiResult {
 
 async fn keys_list(State(s): State<AppState>) -> Json<serde_json::Value> {
     let listed = Keys::load(&s.keys_file).list();
-    Json(json!({ "keys": listed.into_iter().map(|(p, r)| json!({ "provider": p, "redacted": r })).collect::<Vec<_>>() }))
+    Json(
+        json!({ "keys": listed.into_iter().map(|(p, r)| json!({ "provider": p, "redacted": r })).collect::<Vec<_>>() }),
+    )
 }
 
 #[derive(Deserialize)]
@@ -304,7 +318,11 @@ struct KeyBody {
     key: String,
 }
 
-async fn keys_set(State(s): State<AppState>, Path(provider): Path<String>, Json(body): Json<KeyBody>) -> ApiResult {
+async fn keys_set(
+    State(s): State<AppState>,
+    Path(provider): Path<String>,
+    Json(body): Json<KeyBody>,
+) -> ApiResult {
     let mut keys = Keys::load(&s.keys_file);
     keys.set(&provider, &body.key);
     keys.save()?;
@@ -317,5 +335,7 @@ async fn keys_rm(State(s): State<AppState>, Path(provider): Path<String>) -> Api
     if removed {
         keys.save()?;
     }
-    Ok(Json(json!({ "status": "ok", "provider": provider, "removed": removed })))
+    Ok(Json(
+        json!({ "status": "ok", "provider": provider, "removed": removed }),
+    ))
 }

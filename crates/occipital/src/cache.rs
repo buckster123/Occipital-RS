@@ -22,59 +22,59 @@ use crate::providers::SearchResult;
 /// Cache size counters (for `stats`).
 #[derive(Debug, Clone, Serialize)]
 pub struct CacheStats {
-    pub pages:      i64,
-    pub pinned:     i64,
+    pub pages: i64,
+    pub pinned: i64,
     pub embeddings: i64,
-    pub searches:   i64,
-    pub distilled:  i64,
-    pub snapshots:  i64,
-    pub requests:   i64,
+    pub searches: i64,
+    pub distilled: i64,
+    pub snapshots: i64,
+    pub requests: i64,
 }
 
 /// A cached page plus the metadata the read-through needs (validators for a
 /// conditional refresh, `fetched_at` for freshness, `pinned` to survive decay).
 #[derive(Debug, Clone)]
 pub struct PageRow {
-    pub page:          Page,
-    pub etag:          Option<String>,
+    pub page: Page,
+    pub etag: Option<String>,
     pub last_modified: Option<String>,
-    pub fetched_at:    DateTime<Utc>,
-    pub pinned:        bool,
+    pub fetched_at: DateTime<Utc>,
+    pub pinned: bool,
 }
 
 /// A stored distillation (curated knowledge) plus the page hash it distilled —
 /// a hash mismatch against the current page marks it stale (re-distill).
 #[derive(Debug, Clone, Serialize)]
 pub struct DistillRow {
-    pub summary:      String,
-    pub key_points:   Vec<String>,
-    pub entities:     Vec<String>,
-    pub tags:         Vec<String>,
+    pub summary: String,
+    pub key_points: Vec<String>,
+    pub entities: Vec<String>,
+    pub tags: Vec<String>,
     pub content_hash: String,
-    pub model:        Option<String>,
+    pub model: Option<String>,
     pub distilled_at: String,
 }
 
 /// One row of the request log (what we actually sent, and what it cost).
 #[derive(Debug, Clone, Serialize)]
 pub struct RequestRow {
-    pub at:          String,
-    pub method:      String,
-    pub url:         String,
-    pub status:      Option<u16>,
-    pub wait_ms:     u64,
+    pub at: String,
+    pub method: String,
+    pub url: String,
+    pub status: Option<u16>,
+    pub wait_ms: u64,
     pub duration_ms: u64,
-    pub error:       Option<String>,
+    pub error: Option<String>,
 }
 
 /// Lightweight per-page metadata for decay ranking + GC (no body).
 #[derive(Debug, Clone)]
 pub struct PageMeta {
-    pub url:         String,
-    pub fetched_at:  DateTime<Utc>,
+    pub url: String,
+    pub fetched_at: DateTime<Utc>,
     pub last_access: DateTime<Utc>,
-    pub salience:    f32,
-    pub pinned:      bool,
+    pub salience: f32,
+    pub pinned: bool,
 }
 
 pub struct Cache {
@@ -218,8 +218,8 @@ impl Cache {
                         r.get::<_, String>(2)?,         // markdown
                         links_json,
                         forms_json,
-                        r.get::<_, i64>(5)? != 0,        // salvaged
-                        r.get::<_, i64>(6)? != 0,        // js_required
+                        r.get::<_, i64>(5)? != 0,       // salvaged
+                        r.get::<_, i64>(6)? != 0,       // js_required
                         r.get::<_, String>(7)?,         // content_hash
                         r.get::<_, Option<String>>(8)?, // etag
                         r.get::<_, Option<String>>(9)?, // last_modified
@@ -232,7 +232,22 @@ impl Cache {
             )
             .optional()?;
 
-        let Some((title, byline, markdown, links_json, forms_json, salvaged, js_required, content_hash, etag, last_modified, fetched_at, pinned, md_alt, src_fmt)) = row
+        let Some((
+            title,
+            byline,
+            markdown,
+            links_json,
+            forms_json,
+            salvaged,
+            js_required,
+            content_hash,
+            etag,
+            last_modified,
+            fetched_at,
+            pinned,
+            md_alt,
+            src_fmt,
+        )) = row
         else {
             return Ok(None);
         };
@@ -296,10 +311,21 @@ impl Cache {
                fetched_at=excluded.fetched_at, last_access=excluded.last_access, \
                pinned=excluded.pinned, md_alt=excluded.md_alt, src_fmt=excluded.src_fmt",
             params![
-                page.url, page.title, page.byline, page.markdown, links, forms,
-                page.salvaged as i64, page.js_required as i64,
-                page.content_hash, etag, last_modified, now, pinned as i64,
-                page.markdown_alternate, page.source_format
+                page.url,
+                page.title,
+                page.byline,
+                page.markdown,
+                links,
+                forms,
+                page.salvaged as i64,
+                page.js_required as i64,
+                page.content_hash,
+                etag,
+                last_modified,
+                now,
+                pinned as i64,
+                page.markdown_alternate,
+                page.source_format
             ],
         )?;
         // Keep the FTS keyword index in sync (delete-then-insert; FTS5 has no upsert).
@@ -434,7 +460,10 @@ impl Cache {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare("SELECT url, vec FROM embeddings")?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, blob_to_vec(&r.get::<_, Vec<u8>>(1)?)))
+            Ok((
+                r.get::<_, String>(0)?,
+                blob_to_vec(&r.get::<_, Vec<u8>>(1)?),
+            ))
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
@@ -449,9 +478,8 @@ impl Cache {
             return Ok(Vec::new());
         }
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT url FROM pages_fts WHERE pages_fts MATCH ?1 ORDER BY rank LIMIT ?2",
-        )?;
+        let mut stmt = conn
+            .prepare("SELECT url FROM pages_fts WHERE pages_fts MATCH ?1 ORDER BY rank LIMIT ?2")?;
         let rows = stmt.query_map(params![m, limit as i64], |r| r.get::<_, String>(0))?;
         let mut urls: Vec<String> = rows.collect::<Result<Vec<_>, _>>()?;
 
@@ -574,13 +602,15 @@ impl Cache {
         Ok(rows
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
-            .map(|(url, title, summary, entities, tags)| crate::relate::DistillMeta {
-                url,
-                title,
-                summary,
-                entities: list(entities),
-                tags: list(tags),
-            })
+            .map(
+                |(url, title, summary, entities, tags)| crate::relate::DistillMeta {
+                    url,
+                    title,
+                    summary,
+                    entities: list(entities),
+                    tags: list(tags),
+                },
+            )
             .collect())
     }
 
@@ -648,9 +678,8 @@ impl Cache {
     /// Per-page metadata for decay ranking + GC.
     pub fn all_page_meta(&self) -> anyhow::Result<Vec<PageMeta>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT url, fetched_at, last_access, salience, pinned FROM pages",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT url, fetched_at, last_access, salience, pinned FROM pages")?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -720,7 +749,9 @@ impl Cache {
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?;
-        let Some((html, fetched_at)) = row else { return Ok(None) };
+        let Some((html, fetched_at)) = row else {
+            return Ok(None);
+        };
         Ok(Some((html, parse_ts(&fetched_at)?)))
     }
 
@@ -737,13 +768,21 @@ impl Cache {
             "INSERT INTO requests (at, method, url, status, wait_ms, duration_ms, error) \
              VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![
-                e.at.to_rfc3339(), e.method, e.url, e.status,
-                e.wait_ms as i64, e.duration_ms as i64, e.error
+                e.at.to_rfc3339(),
+                e.method,
+                e.url,
+                e.status,
+                e.wait_ms as i64,
+                e.duration_ms as i64,
+                e.error
             ],
         )?;
         // Ids are monotonic, so an indexed range delete bounds the table cheaply.
         let newest = conn.last_insert_rowid();
-        conn.execute("DELETE FROM requests WHERE id <= ?1", params![newest - max as i64])?;
+        conn.execute(
+            "DELETE FROM requests WHERE id <= ?1",
+            params![newest - max as i64],
+        )?;
         Ok(())
     }
 
@@ -756,13 +795,13 @@ impl Cache {
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok(RequestRow {
-                at:          r.get(0)?,
-                method:      r.get(1)?,
-                url:         r.get(2)?,
-                status:      r.get::<_, Option<i64>>(3)?.map(|s| s as u16),
-                wait_ms:     r.get::<_, i64>(4)? as u64,
+                at: r.get(0)?,
+                method: r.get(1)?,
+                url: r.get(2)?,
+                status: r.get::<_, Option<i64>>(3)?.map(|s| s as u16),
+                wait_ms: r.get::<_, i64>(4)? as u64,
                 duration_ms: r.get::<_, i64>(5)? as u64,
-                error:       r.get(6)?,
+                error: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -772,17 +811,26 @@ impl Cache {
     pub fn gc_snapshots(&self, ttl_secs: u64) -> anyhow::Result<usize> {
         let cutoff = (Utc::now() - chrono::Duration::seconds(ttl_secs as i64)).to_rfc3339();
         let conn = self.conn.lock().unwrap();
-        Ok(conn.execute("DELETE FROM snapshots WHERE fetched_at < ?1", params![cutoff])?)
+        Ok(conn.execute(
+            "DELETE FROM snapshots WHERE fetched_at < ?1",
+            params![cutoff],
+        )?)
     }
 
     pub fn set_pinned(&self, url: &str, pinned: bool) -> anyhow::Result<bool> {
         let conn = self.conn.lock().unwrap();
-        Ok(conn.execute("UPDATE pages SET pinned=?2 WHERE url=?1", params![url, pinned as i64])? > 0)
+        Ok(conn.execute(
+            "UPDATE pages SET pinned=?2 WHERE url=?1",
+            params![url, pinned as i64],
+        )? > 0)
     }
 
     // ---- searches --------------------------------------------------------
 
-    pub fn get_search(&self, key: &str) -> anyhow::Result<Option<(Vec<SearchResult>, DateTime<Utc>)>> {
+    pub fn get_search(
+        &self,
+        key: &str,
+    ) -> anyhow::Result<Option<(Vec<SearchResult>, DateTime<Utc>)>> {
         let conn = self.conn.lock().unwrap();
         let row = conn
             .query_row(
@@ -791,7 +839,9 @@ impl Cache {
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?;
-        let Some((results_json, fetched_at)) = row else { return Ok(None) };
+        let Some((results_json, fetched_at)) = row else {
+            return Ok(None);
+        };
         let results: Vec<SearchResult> = serde_json::from_str(&results_json).unwrap_or_default();
         Ok(Some((results, parse_ts(&fetched_at)?)))
     }
@@ -801,17 +851,22 @@ impl Cache {
         let conn = self.conn.lock().unwrap();
         let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
         CacheStats {
-            pages:      count("SELECT COUNT(*) FROM pages"),
-            pinned:     count("SELECT COUNT(*) FROM pages WHERE pinned=1"),
+            pages: count("SELECT COUNT(*) FROM pages"),
+            pinned: count("SELECT COUNT(*) FROM pages WHERE pinned=1"),
             embeddings: count("SELECT COUNT(*) FROM embeddings"),
-            searches:   count("SELECT COUNT(*) FROM searches"),
-            distilled:  count("SELECT COUNT(*) FROM distillations"),
-            snapshots:  count("SELECT COUNT(*) FROM snapshots"),
-            requests:   count("SELECT COUNT(*) FROM requests"),
+            searches: count("SELECT COUNT(*) FROM searches"),
+            distilled: count("SELECT COUNT(*) FROM distillations"),
+            snapshots: count("SELECT COUNT(*) FROM snapshots"),
+            requests: count("SELECT COUNT(*) FROM requests"),
         }
     }
 
-    pub fn put_search(&self, key: &str, query: &str, results: &[SearchResult]) -> anyhow::Result<()> {
+    pub fn put_search(
+        &self,
+        key: &str,
+        query: &str,
+        results: &[SearchResult],
+    ) -> anyhow::Result<()> {
         let json = serde_json::to_string(results)?;
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -823,15 +878,20 @@ impl Cache {
 
     #[cfg(test)]
     pub fn page_count(&self) -> i64 {
-        self.conn.lock().unwrap()
-            .query_row("SELECT COUNT(*) FROM pages", [], |r| r.get(0)).unwrap_or(0)
+        self.conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM pages", [], |r| r.get(0))
+            .unwrap_or(0)
     }
 
     /// Backdate a page's timestamps (RFC3339) — lets decay/GC tests age a page
     /// without sleeping.
     #[cfg(test)]
     pub fn set_timestamps(&self, url: &str, fetched_at: &str, last_access: &str) {
-        self.conn.lock().unwrap()
+        self.conn
+            .lock()
+            .unwrap()
             .execute(
                 "UPDATE pages SET fetched_at=?2, last_access=?3 WHERE url=?1",
                 params![url, fetched_at, last_access],
@@ -844,11 +904,11 @@ impl Cache {
 /// `CREATE TABLE IF NOT EXISTS` never alters an existing table.
 fn migrate(conn: &Connection) -> anyhow::Result<()> {
     const ADDED: &[(&str, &str)] = &[
-        ("forms", "TEXT NOT NULL DEFAULT '[]'"),          // Phase 12
-        ("salvaged", "INTEGER NOT NULL DEFAULT 0"),       // Phase 14
-        ("js_required", "INTEGER NOT NULL DEFAULT 0"),    // Phase 14
-        ("md_alt", "TEXT"),                               // field pass round 4
-        ("src_fmt", "TEXT"),                              // field pass round 6
+        ("forms", "TEXT NOT NULL DEFAULT '[]'"),       // Phase 12
+        ("salvaged", "INTEGER NOT NULL DEFAULT 0"),    // Phase 14
+        ("js_required", "INTEGER NOT NULL DEFAULT 0"), // Phase 14
+        ("md_alt", "TEXT"),                            // field pass round 4
+        ("src_fmt", "TEXT"),                           // field pass round 6
     ];
     for (col, ddl) in ADDED {
         let present: i64 = conn.query_row(
@@ -867,7 +927,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 /// seam: `fetch` stays the bottom layer and never learns about SQLite.
 pub struct CacheLog {
     cache: std::sync::Arc<Cache>,
-    max:   usize,
+    max: usize,
 }
 
 impl CacheLog {
@@ -894,7 +954,11 @@ fn vec_to_blob(v: &[f32]) -> Vec<u8> {
 }
 
 fn blob_to_vec(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    b.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect()
 }
 
 /// Build a safe FTS5 MATCH expression: alphanumeric tokens, each quoted (so
@@ -918,7 +982,10 @@ mod tests {
             title: Some("T".into()),
             byline: None,
             markdown: body.into(),
-            links: vec![Link { text: "x".into(), url: "https://e.test/x".into() }],
+            links: vec![Link {
+                text: "x".into(),
+                url: "https://e.test/x".into(),
+            }],
             forms: vec![],
             salvaged: false,
             js_required: false,
@@ -950,7 +1017,10 @@ mod tests {
 
             let hits = c.vec_search(&[1.0, 0.0, 0.0], 10).expect("index answers");
             assert_eq!(hits[0].0, "https://a");
-            assert!((hits[0].1 - 1.0).abs() < 1e-4, "identical vector ≈ similarity 1");
+            assert!(
+                (hits[0].1 - 1.0).abs() < 1e-4,
+                "identical vector ≈ similarity 1"
+            );
             assert_eq!(hits[1].0, "https://b");
             let brute: Vec<String> = {
                 let q = [1.0, 0.0, 0.0];
@@ -996,7 +1066,10 @@ mod tests {
             let c = Cache::open_in_memory().unwrap();
             // Simulate a store predating the ANN index: BLOB rows written
             // directly, no vec0 rows.
-            for (url, v) in [("https://old1", [1.0f32, 0.0, 0.0]), ("https://old2", [0.0, 1.0, 0.0])] {
+            for (url, v) in [
+                ("https://old1", [1.0f32, 0.0, 0.0]),
+                ("https://old2", [0.0, 1.0, 0.0]),
+            ] {
                 c.put_page(&page(url, "body"), None, None, false).unwrap();
                 let conn = c.conn.lock().unwrap();
                 conn.execute(
@@ -1005,14 +1078,21 @@ mod tests {
                 )
                 .unwrap();
             }
-            assert!(c.vec_search(&[1.0, 0.0, 0.0], 10).is_none(), "no index yet — brute-force era");
+            assert!(
+                c.vec_search(&[1.0, 0.0, 0.0], 10).is_none(),
+                "no index yet — brute-force era"
+            );
 
             // The first modern write creates the index AND heals the backlog.
             seed(&c, "https://new", &[0.0, 0.0, 1.0]);
-            let hits = c.vec_search(&[1.0, 0.0, 0.0], 10).expect("index answers now");
+            let hits = c
+                .vec_search(&[1.0, 0.0, 0.0], 10)
+                .expect("index answers now");
             let urls: Vec<&str> = hits.iter().map(|(u, _)| u.as_str()).collect();
-            assert!(urls.contains(&"https://old1") && urls.contains(&"https://old2"),
-                "pre-index rows were backfilled: {urls:?}");
+            assert!(
+                urls.contains(&"https://old1") && urls.contains(&"https://old2"),
+                "pre-index rows were backfilled: {urls:?}"
+            );
             assert_eq!(hits[0].0, "https://old1");
         }
     }
@@ -1020,8 +1100,17 @@ mod tests {
     #[test]
     fn put_then_get_roundtrips() {
         let c = Cache::open_in_memory().unwrap();
-        assert!(c.get_page("https://e.test/").unwrap().is_none(), "miss before insert");
-        c.put_page(&page("https://e.test/", "# hi"), Some("W/\"v1\""), None, false).unwrap();
+        assert!(
+            c.get_page("https://e.test/").unwrap().is_none(),
+            "miss before insert"
+        );
+        c.put_page(
+            &page("https://e.test/", "# hi"),
+            Some("W/\"v1\""),
+            None,
+            false,
+        )
+        .unwrap();
         let row = c.get_page("https://e.test/").unwrap().unwrap();
         assert_eq!(row.page.markdown, "# hi");
         assert_eq!(row.etag.as_deref(), Some("W/\"v1\""));
@@ -1032,8 +1121,10 @@ mod tests {
     #[test]
     fn refresh_preserves_pin_and_updates_content() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/", "old"), None, None, true).unwrap();
-        c.put_page(&page("https://e.test/", "new"), None, None, true).unwrap();
+        c.put_page(&page("https://e.test/", "old"), None, None, true)
+            .unwrap();
+        c.put_page(&page("https://e.test/", "new"), None, None, true)
+            .unwrap();
         let row = c.get_page("https://e.test/").unwrap().unwrap();
         assert_eq!(row.page.markdown, "new");
         assert!(row.pinned, "pin survives a refresh");
@@ -1043,57 +1134,93 @@ mod tests {
     #[test]
     fn delete_and_pin_toggle() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/", "x"), None, None, false).unwrap();
+        c.put_page(&page("https://e.test/", "x"), None, None, false)
+            .unwrap();
         assert!(c.set_pinned("https://e.test/", true).unwrap());
         assert!(c.get_page("https://e.test/").unwrap().unwrap().pinned);
         assert!(c.delete_page("https://e.test/").unwrap());
         assert!(c.get_page("https://e.test/").unwrap().is_none());
-        assert!(!c.delete_page("https://e.test/").unwrap(), "second delete is a no-op");
+        assert!(
+            !c.delete_page("https://e.test/").unwrap(),
+            "second delete is a no-op"
+        );
     }
 
     #[test]
     fn keyword_search_finds_pages_by_token() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/rust", "the rust programming language is fast"), None, None, false).unwrap();
-        c.put_page(&page("https://e.test/bread", "sourdough bread baking guide"), None, None, false).unwrap();
+        c.put_page(
+            &page(
+                "https://e.test/rust",
+                "the rust programming language is fast",
+            ),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        c.put_page(
+            &page("https://e.test/bread", "sourdough bread baking guide"),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
         let hits = c.keyword_search("rust language", 5).unwrap();
         assert_eq!(hits, vec!["https://e.test/rust".to_string()]);
         assert!(c.keyword_search("nonexistentword", 5).unwrap().is_empty());
-        assert!(c.keyword_search("", 5).unwrap().is_empty(), "empty query → no match, no syntax error");
+        assert!(
+            c.keyword_search("", 5).unwrap().is_empty(),
+            "empty query → no match, no syntax error"
+        );
     }
 
     #[test]
     fn embedding_roundtrips_and_delete_clears_it() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/x", "body"), None, None, false).unwrap();
-        c.put_embedding("https://e.test/x", &[0.1, -0.2, 0.3]).unwrap();
+        c.put_page(&page("https://e.test/x", "body"), None, None, false)
+            .unwrap();
+        c.put_embedding("https://e.test/x", &[0.1, -0.2, 0.3])
+            .unwrap();
         let all = c.all_embeddings().unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].0, "https://e.test/x");
         assert!((all[0].1[1] - (-0.2)).abs() < 1e-6, "f32 blob roundtrips");
         c.delete_page("https://e.test/x").unwrap();
-        assert!(c.all_embeddings().unwrap().is_empty(), "delete clears the embedding");
-        assert!(c.keyword_search("body", 5).unwrap().is_empty(), "delete clears the FTS row");
+        assert!(
+            c.all_embeddings().unwrap().is_empty(),
+            "delete clears the embedding"
+        );
+        assert!(
+            c.keyword_search("body", 5).unwrap().is_empty(),
+            "delete clears the FTS row"
+        );
     }
 
     // ---- distillations -----------------------------------------------------
 
     fn distillation(summary: &str, tags: &[&str]) -> Distillation {
         Distillation {
-            summary:    summary.into(),
+            summary: summary.into(),
             key_points: vec!["point one".into()],
-            entities:   vec!["ACME Corp".into()],
-            tags:       tags.iter().map(|s| s.to_string()).collect(),
-            model:      "test-model".into(),
-            backend:    "ollama",
+            entities: vec!["ACME Corp".into()],
+            tags: tags.iter().map(|s| s.to_string()).collect(),
+            model: "test-model".into(),
+            backend: "ollama",
         }
     }
 
     #[test]
     fn distillation_roundtrips_and_delete_cascades() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/x", "body"), None, None, false).unwrap();
-        c.put_distillation("https://e.test/x", &distillation("A summary.", &["rust"]), "abc").unwrap();
+        c.put_page(&page("https://e.test/x", "body"), None, None, false)
+            .unwrap();
+        c.put_distillation(
+            "https://e.test/x",
+            &distillation("A summary.", &["rust"]),
+            "abc",
+        )
+        .unwrap();
         let row = c.get_distillation("https://e.test/x").unwrap().unwrap();
         assert_eq!(row.summary, "A summary.");
         assert_eq!(row.tags, vec!["rust"]);
@@ -1101,38 +1228,65 @@ mod tests {
         assert_eq!(row.model.as_deref(), Some("test-model"));
         assert_eq!(c.stats().distilled, 1);
         c.delete_page("https://e.test/x").unwrap();
-        assert!(c.get_distillation("https://e.test/x").unwrap().is_none(), "cascade");
+        assert!(
+            c.get_distillation("https://e.test/x").unwrap().is_none(),
+            "cascade"
+        );
         assert_eq!(c.stats().distilled, 0);
     }
 
     #[test]
     fn undistilled_tracks_missing_and_stale_hash() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/a", "body a"), None, None, false).unwrap();
-        c.put_page(&page("https://e.test/b", "body b"), None, None, false).unwrap();
+        c.put_page(&page("https://e.test/a", "body a"), None, None, false)
+            .unwrap();
+        c.put_page(&page("https://e.test/b", "body b"), None, None, false)
+            .unwrap();
         assert_eq!(c.undistilled_count().unwrap(), 2, "nothing distilled yet");
 
         // page() uses content_hash "abc" — distill b against the matching hash.
-        c.put_distillation("https://e.test/b", &distillation("S.", &[]), "abc").unwrap();
+        c.put_distillation("https://e.test/b", &distillation("S.", &[]), "abc")
+            .unwrap();
         assert_eq!(c.undistilled_urls(10).unwrap(), vec!["https://e.test/a"]);
 
         // The page content changes (new hash) → b needs re-distillation.
         let mut changed = page("https://e.test/b", "new body");
         changed.content_hash = "def".into();
         c.put_page(&changed, None, None, false).unwrap();
-        assert_eq!(c.undistilled_count().unwrap(), 2, "hash mismatch marks it stale");
+        assert_eq!(
+            c.undistilled_count().unwrap(),
+            2,
+            "hash mismatch marks it stale"
+        );
     }
 
     #[test]
     fn keyword_search_finds_pages_via_distilled_terms() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/p", "an article about memory systems"), None, None, false).unwrap();
+        c.put_page(
+            &page("https://e.test/p", "an article about memory systems"),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
         // "cerebro" appears nowhere in the body — only in the distillation tags.
         assert!(c.keyword_search("cerebro", 5).unwrap().is_empty());
-        c.put_distillation("https://e.test/p", &distillation("About Cerebro.", &["cerebro"]), "abc").unwrap();
-        assert_eq!(c.keyword_search("cerebro", 5).unwrap(), vec!["https://e.test/p"]);
+        c.put_distillation(
+            "https://e.test/p",
+            &distillation("About Cerebro.", &["cerebro"]),
+            "abc",
+        )
+        .unwrap();
+        assert_eq!(
+            c.keyword_search("cerebro", 5).unwrap(),
+            vec!["https://e.test/p"]
+        );
         // A body hit is not duplicated by its distillation hit.
-        assert_eq!(c.keyword_search("memory systems cerebro", 5).unwrap().len(), 1);
+        assert_eq!(
+            c.keyword_search("memory systems cerebro", 5).unwrap().len(),
+            1
+        );
     }
 
     // ---- forms + snapshots (Phase 12) --------------------------------------
@@ -1143,10 +1297,14 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let mut p = page("https://e.test/f", "body");
         p.forms = vec![Form {
-            idx:    1,
+            idx: 1,
             action: "https://e.test/search".into(),
             method: "get".into(),
-            fields: vec![FormField { name: "q".into(), kind: "text".into(), ..Default::default() }],
+            fields: vec![FormField {
+                name: "q".into(),
+                kind: "text".into(),
+                ..Default::default()
+            }],
             submit: Some("Go".into()),
             submittable: true,
         }];
@@ -1165,10 +1323,14 @@ mod tests {
         // read path must serve the truth, not the stored optimism (apex1
         // seam report, 2026-07-26).
         p.forms = vec![Form {
-            idx:    1,
+            idx: 1,
             action: "https://e.test/".into(),
             method: "get".into(),
-            fields: vec![FormField { name: String::new(), kind: "search".into(), ..Default::default() }],
+            fields: vec![FormField {
+                name: String::new(),
+                kind: "search".into(),
+                ..Default::default()
+            }],
             submit: None,
             submittable: true, // the stale lie
         }];
@@ -1194,25 +1356,38 @@ mod tests {
         p.js_required = false;
         c.put_page(&p, None, None, false).unwrap();
         let row = c.get_page("https://e.test/spa").unwrap().unwrap();
-        assert!(row.page.salvaged && !row.page.js_required, "flags survive the cache");
+        assert!(
+            row.page.salvaged && !row.page.js_required,
+            "flags survive the cache"
+        );
     }
 
     #[test]
     fn snapshot_roundtrips_ttl_prunes_and_delete_cascades() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_page(&page("https://e.test/s", "body"), None, None, false).unwrap();
-        c.put_snapshot("https://e.test/s", "<html>raw</html>").unwrap();
+        c.put_page(&page("https://e.test/s", "body"), None, None, false)
+            .unwrap();
+        c.put_snapshot("https://e.test/s", "<html>raw</html>")
+            .unwrap();
         let (html, _ts) = c.get_snapshot("https://e.test/s").unwrap().unwrap();
         assert_eq!(html, "<html>raw</html>");
         assert_eq!(c.stats().snapshots, 1);
 
-        assert_eq!(c.gc_snapshots(3600).unwrap(), 0, "fresh snapshot survives its TTL");
+        assert_eq!(
+            c.gc_snapshots(3600).unwrap(),
+            0,
+            "fresh snapshot survives its TTL"
+        );
         assert_eq!(c.gc_snapshots(0).unwrap(), 1, "expired snapshot is pruned");
         assert!(c.get_snapshot("https://e.test/s").unwrap().is_none());
 
-        c.put_snapshot("https://e.test/s", "<html>again</html>").unwrap();
+        c.put_snapshot("https://e.test/s", "<html>again</html>")
+            .unwrap();
         c.delete_page("https://e.test/s").unwrap();
-        assert!(c.get_snapshot("https://e.test/s").unwrap().is_none(), "delete cascades");
+        assert!(
+            c.get_snapshot("https://e.test/s").unwrap().is_none(),
+            "delete cascades"
+        );
         assert_eq!(c.stats().snapshots, 0);
     }
 
@@ -1221,16 +1396,17 @@ mod tests {
         use crate::fetch::RequestEntry;
         let c = Cache::open_in_memory().unwrap();
         let entry = |url: &str, status: Option<u16>, err: Option<&str>| RequestEntry {
-            at:          Utc::now(),
-            method:      "GET".into(),
-            url:         url.into(),
+            at: Utc::now(),
+            method: "GET".into(),
+            url: url.into(),
             status,
-            wait_ms:     120,
+            wait_ms: 120,
             duration_ms: 45,
-            error:       err.map(str::to_string),
+            error: err.map(str::to_string),
         };
         for i in 0..10 {
-            c.log_request(&entry(&format!("https://e.test/{i}"), Some(200), None), 5).unwrap();
+            c.log_request(&entry(&format!("https://e.test/{i}"), Some(200), None), 5)
+                .unwrap();
         }
         let rows = c.recent_requests(10).unwrap();
         assert_eq!(rows.len(), 5, "bounded to the newest 5");
@@ -1239,14 +1415,23 @@ mod tests {
         assert_eq!(c.stats().requests, 5);
 
         // A refusal is part of the trail.
-        c.log_request(&entry("https://e.test/blocked", None, Some("blocked by robots.txt")), 5).unwrap();
+        c.log_request(
+            &entry(
+                "https://e.test/blocked",
+                None,
+                Some("blocked by robots.txt"),
+            ),
+            5,
+        )
+        .unwrap();
         let rows = c.recent_requests(1).unwrap();
         assert!(rows[0].status.is_none());
         assert_eq!(rows[0].error.as_deref(), Some("blocked by robots.txt"));
 
         // max = 0 disables the log entirely.
         let c2 = Cache::open_in_memory().unwrap();
-        c2.log_request(&entry("https://e.test/x", Some(200), None), 0).unwrap();
+        c2.log_request(&entry("https://e.test/x", Some(200), None), 0)
+            .unwrap();
         assert_eq!(c2.stats().requests, 0);
     }
 
@@ -1274,17 +1459,27 @@ mod tests {
         }
         let c = Cache::open(&path).unwrap();
         let row = c.get_page("https://e.test/old").unwrap().unwrap();
-        assert_eq!(row.page.markdown, "legacy body", "legacy row readable after migration");
-        assert!(row.page.forms.is_empty(), "migrated column defaults to no forms");
+        assert_eq!(
+            row.page.markdown, "legacy body",
+            "legacy row readable after migration"
+        );
+        assert!(
+            row.page.forms.is_empty(),
+            "migrated column defaults to no forms"
+        );
         // And the migrated table accepts new-format writes.
-        c.put_page(&page("https://e.test/new", "x"), None, None, false).unwrap();
+        c.put_page(&page("https://e.test/new", "x"), None, None, false)
+            .unwrap();
     }
 
     #[test]
     fn search_cache_roundtrips() {
         let c = Cache::open_in_memory().unwrap();
         let results = vec![SearchResult {
-            title: "R".into(), url: "https://e.test/r".into(), snippet: "s".into(), rank: 0,
+            title: "R".into(),
+            url: "https://e.test/r".into(),
+            snippet: "s".into(),
+            rank: 0,
         }];
         c.put_search("ddg|5|rust", "rust", &results).unwrap();
         let (got, _ts) = c.get_search("ddg|5|rust").unwrap().unwrap();

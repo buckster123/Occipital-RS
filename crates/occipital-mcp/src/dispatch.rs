@@ -9,15 +9,25 @@ use std::sync::Arc;
 
 use occipital::Engine;
 use serde_json::{json, Value};
+use tokio::sync::Mutex;
 
+use crate::slm_relay::{self, McpProfile, SlmBrowseState};
 use crate::tools;
 
 pub fn handle_initialize(req: &Value) -> Value {
+    let client_proto = req["params"]["protocolVersion"]
+        .as_str()
+        .unwrap_or("2024-11-05");
+    let negotiated = if client_proto == "2025-03-26" {
+        "2025-03-26"
+    } else {
+        "2024-11-05"
+    };
     json!({
         "jsonrpc": "2.0",
         "id": req["id"],
         "result": {
-            "protocolVersion": "2024-11-05",
+            "protocolVersion": negotiated,
             "capabilities": { "tools": {} },
             "serverInfo": {
                 "name": "occipital-mcp",
@@ -35,24 +45,52 @@ pub fn method_not_found(req: &Value) -> Value {
     })
 }
 
+#[allow(dead_code)]
 pub fn tools_list(req: &Value) -> Value {
+    tools_list_for_profile(req, McpProfile::Full)
+}
+
+pub fn tools_list_for_profile(req: &Value, profile: McpProfile) -> Value {
+    let schemas = match profile {
+        McpProfile::Full => tools::all_tool_schemas(),
+        McpProfile::Slm => slm_relay::slm_tool_schemas(),
+    };
     json!({
         "jsonrpc": "2.0",
         "id": req["id"],
-        "result": { "tools": tools::all_tool_schemas() }
+        "result": { "tools": schemas }
     })
 }
 
 /// Route a `tools/call`, isolating handler panics on a dedicated task so a fault
 /// can never unwind into the main loop and take the daemon down.
+#[allow(dead_code)]
 pub async fn dispatch_tool(msg: Value, engine: Arc<Engine>) -> Value {
+    dispatch_tool_for_profile(
+        msg,
+        engine,
+        McpProfile::Full,
+        Arc::new(Mutex::new(SlmBrowseState::default())),
+    )
+    .await
+}
+
+pub async fn dispatch_tool_for_profile(
+    msg: Value,
+    engine: Arc<Engine>,
+    profile: McpProfile,
+    browse: Arc<Mutex<SlmBrowseState>>,
+) -> Value {
     let id = msg["id"].clone();
 
     let handle = tokio::spawn(async move {
         let params = &msg["params"];
         let name = params["name"].as_str().unwrap_or("").to_string();
         let args = params["arguments"].clone();
-        route(&name, &args, engine).await
+        match profile {
+            McpProfile::Full => route(&name, &args, engine).await,
+            McpProfile::Slm => slm_relay::dispatch_slm_tool(&name, &args, engine, browse).await,
+        }
     });
 
     match handle.await {
@@ -241,7 +279,10 @@ async fn route(name: &str, args: &Value, engine: Arc<Engine>) -> anyhow::Result<
                 .map(|m| {
                     m.iter()
                         .map(|(k, v)| {
-                            let val = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+                            let val = v
+                                .as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| v.to_string());
                             (k.clone(), val)
                         })
                         .collect()
@@ -306,7 +347,11 @@ async fn route(name: &str, args: &Value, engine: Arc<Engine>) -> anyhow::Result<
             let url = args["url"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| anyhow::anyhow!("url (non-empty string) required — query-based forget lands with recall"))?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "url (non-empty string) required — query-based forget lands with recall"
+                    )
+                })?;
             let removed = engine.forget(url)?;
             Ok(json!({ "status": "ok", "url": url, "removed": removed }))
         }
@@ -369,16 +414,19 @@ mod tests {
     impl Fetcher for Canned {
         async fn get(&self, url: &str) -> anyhow::Result<FetchResponse> {
             Ok(FetchResponse {
-                final_url:     url.to_string(),
-                status:        200,
-                content_type:  None,
-                etag:          None,
+                final_url: url.to_string(),
+                status: 200,
+                content_type: None,
+                etag: None,
                 last_modified: None,
-                body:          self.0.clone(),
-                source:        Source::Network,
+                body: self.0.clone(),
+                source: Source::Network,
             })
         }
-        async fn request(&self, req: occipital::fetch::HttpRequest) -> anyhow::Result<FetchResponse> {
+        async fn request(
+            &self,
+            req: occipital::fetch::HttpRequest,
+        ) -> anyhow::Result<FetchResponse> {
             self.get(&req.url).await
         }
     }
@@ -386,7 +434,13 @@ mod tests {
     fn engine_with(body: &str) -> Arc<Engine> {
         let fetcher = Arc::new(Canned(body.as_bytes().to_vec()));
         let cache = Arc::new(occipital::Cache::open_in_memory().unwrap());
-        Arc::new(Engine::with_parts(fetcher, Box::new(DuckDuckGo), Some(cache), 5, 3600))
+        Arc::new(Engine::with_parts(
+            fetcher,
+            Box::new(DuckDuckGo),
+            Some(cache),
+            5,
+            3600,
+        ))
     }
 
     #[test]
@@ -401,11 +455,28 @@ mod tests {
     #[test]
     fn tools_list_advertises_the_web_surface() {
         let resp = tools_list(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
-        let names: Vec<String> = resp["result"]["tools"].as_array().unwrap().iter()
-            .map(|t| t["name"].as_str().unwrap().to_string()).collect();
-        for expected in ["web_search", "web_fetch", "web_dom", "web_click", "web_submit",
-                         "web_recall", "web_save", "web_forget", "web_distill", "web_related"] {
-            assert!(names.contains(&expected.to_string()), "must advertise {expected}: {names:?}");
+        let names: Vec<String> = resp["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        for expected in [
+            "web_search",
+            "web_fetch",
+            "web_dom",
+            "web_click",
+            "web_submit",
+            "web_recall",
+            "web_save",
+            "web_forget",
+            "web_distill",
+            "web_related",
+        ] {
+            assert!(
+                names.contains(&expected.to_string()),
+                "must advertise {expected}: {names:?}"
+            );
         }
     }
 
@@ -414,21 +485,26 @@ mod tests {
     struct MockD;
     #[async_trait]
     impl occipital::Distiller for MockD {
-        async fn distill_page(&self, page: &occipital::Page) -> anyhow::Result<occipital::Distillation> {
+        async fn distill_page(
+            &self,
+            page: &occipital::Page,
+        ) -> anyhow::Result<occipital::Distillation> {
             Ok(occipital::Distillation {
-                summary:    format!("Distilled {}", page.url),
+                summary: format!("Distilled {}", page.url),
                 key_points: vec![],
-                entities:   vec!["Shared Entity".into()],
-                tags:       vec!["topic".into()],
-                model:      "mock".into(),
-                backend:    "ollama",
+                entities: vec!["Shared Entity".into()],
+                tags: vec!["topic".into()],
+                model: "mock".into(),
+                backend: "ollama",
             })
         }
     }
 
     #[tokio::test]
     async fn web_related_walks_the_knowledge_web() {
-        let fetcher = Arc::new(Canned(b"<html><title>T</title><body><p>body text here</p></body></html>".to_vec()));
+        let fetcher = Arc::new(Canned(
+            b"<html><title>T</title><body><p>body text here</p></body></html>".to_vec(),
+        ));
         let cache = Arc::new(occipital::Cache::open_in_memory().unwrap());
         let engine = Arc::new(
             Engine::with_parts(fetcher, Box::new(DuckDuckGo), Some(cache), 5, 3600)
@@ -444,7 +520,8 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":11,"method":"tools/call",
             "params":{"name":"web_related","arguments":{"url":"https://e.test/a"}}});
         let resp = dispatch_tool(msg, Arc::clone(&engine)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "related");
         assert_eq!(out["count"], 1);
         assert_eq!(out["distilled_total"], 2);
@@ -456,9 +533,12 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":12,"method":"tools/call",
             "params":{"name":"web_distill","arguments":{"url":"https://e.test/b"}}});
         let resp = dispatch_tool(msg, engine).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(out["distilled"][0]["related"][0]["url"], "https://e.test/a",
-            "a from-cache distill re-reports its neighbourhood");
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            out["distilled"][0]["related"][0]["url"], "https://e.test/a",
+            "a from-cache distill re-reports its neighbourhood"
+        );
     }
 
     #[tokio::test]
@@ -471,9 +551,15 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":14,"method":"tools/call",
             "params":{"name":"web_related","arguments":{"url":"https://e.test/a"}}});
         let resp = dispatch_tool(msg, engine).await;
-        assert!(resp["result"].is_null(), "undistilled page must not succeed");
+        assert!(
+            resp["result"].is_null(),
+            "undistilled page must not succeed"
+        );
         let err = resp["error"]["message"].as_str().unwrap_or_default();
-        assert!(err.contains("web_distill"), "error teaches the missing step: {err}");
+        assert!(
+            err.contains("web_distill"),
+            "error teaches the missing step: {err}"
+        );
     }
 
     #[tokio::test]
@@ -484,7 +570,8 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
             "params":{"name":"web_search","arguments":{"query":"rust"}}});
         let resp = dispatch_tool(msg, engine_with(ddg)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "results");
         assert_eq!(out["count"], 1);
         assert_eq!(out["results"][0]["url"], "https://rust-lang.org/");
@@ -496,7 +583,8 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":4,"method":"tools/call",
             "params":{"name":"web_fetch","arguments":{"url":"https://example.com/p"}}});
         let resp = dispatch_tool(msg, engine_with(html)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "page");
         assert_eq!(out["title"], "T");
         assert!(out["markdown"].as_str().unwrap().contains("# Hi"));
@@ -511,14 +599,18 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":9,"method":"tools/call",
             "params":{"name":"web_dom","arguments":{"url":"https://example.com/p"}}});
         let resp = dispatch_tool(msg, engine_with(html)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "dom");
         assert_eq!(out["links"][0]["idx"], 1);
         assert_eq!(out["links"][0]["url"], "https://example.com/next");
         assert_eq!(out["forms"][0]["idx"], 1);
         assert_eq!(out["forms"][0]["action"], "https://example.com/search");
         assert_eq!(out["forms"][0]["fields"][0]["name"], "q");
-        assert_eq!(out["snapshot"], true, "the read-through fetch left a snapshot");
+        assert_eq!(
+            out["snapshot"], true,
+            "the read-through fetch left a snapshot"
+        );
     }
 
     const CLICKABLE: &str = r#"<html><head><title>C</title></head><body><main>
@@ -531,7 +623,8 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":10,"method":"tools/call",
             "params":{"name":"web_click","arguments":{"url":"https://example.com/p","element":"link:1"}}});
         let resp = dispatch_tool(msg, engine_with(CLICKABLE)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "click");
         assert_eq!(out["target_url"], "https://example.com/next");
         assert_eq!(out["source_url"], "https://example.com/p");
@@ -544,7 +637,8 @@ mod tests {
             "params":{"name":"web_submit","arguments":{
                 "url":"https://example.com/p","form":1,"fields":{"q":"rust"}}}});
         let resp = dispatch_tool(msg, engine_with(CLICKABLE)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "submit");
         assert_eq!(out["method"], "get");
         assert_eq!(out["url"], "https://example.com/search?q=rust");
@@ -557,7 +651,10 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":12,"method":"tools/call",
             "params":{"name":"web_click","arguments":{"url":"https://example.com/p"}}});
         let resp = dispatch_tool(msg, engine_with(CLICKABLE)).await;
-        assert!(resp["error"]["message"].as_str().unwrap().contains("element"));
+        assert!(resp["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("element"));
     }
 
     #[tokio::test]
@@ -575,8 +672,13 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":6,"method":"tools/call",
             "params":{"name":"web_recall","arguments":{"query":"rust"}}});
         let resp = dispatch_tool(msg, engine_with("")).await;
-        assert!(resp["error"].is_null(), "recall should not error: {}", resp["error"]);
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(
+            resp["error"].is_null(),
+            "recall should not error: {}",
+            resp["error"]
+        );
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["kind"], "recall");
         assert_eq!(out["count"], 0);
     }
@@ -588,7 +690,10 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":8,"method":"tools/call",
             "params":{"name":"web_distill","arguments":{}}});
         let resp = dispatch_tool(msg, engine_with("")).await;
-        assert!(resp["error"]["message"].as_str().unwrap().contains("curation disabled"));
+        assert!(resp["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("curation disabled"));
     }
 
     #[tokio::test]
@@ -596,7 +701,10 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":7,"method":"tools/call",
             "params":{"name":"definitely_not_a_tool","arguments":{}}});
         let resp = dispatch_tool(msg, engine_with("")).await;
-        assert!(resp["error"]["message"].as_str().unwrap().contains("not found"));
+        assert!(resp["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not found"));
     }
 
     fn portal_html(n: usize) -> String {
@@ -614,7 +722,8 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":10,"method":"tools/call",
             "params":{"name":"web_dom","arguments":{"url":"https://portal.test/"}}});
         let resp = dispatch_tool(msg, engine_with(&html)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["links_total"], 150, "truncation must be visible");
         assert_eq!(out["links"].as_array().unwrap().len(), LINK_CAP);
         assert_eq!(out["links"][0]["idx"], 1);
@@ -625,7 +734,8 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":11,"method":"tools/call",
             "params":{"name":"web_dom","arguments":{"url":"https://portal.test/","links_from":121,"limit":10}}});
         let resp = dispatch_tool(msg, engine_with(&html)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["links"].as_array().unwrap().len(), 10);
         assert_eq!(out["links"][0]["idx"], 121);
         assert_eq!(out["links"][0]["url"], "https://portal.test/p121");
@@ -644,9 +754,16 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":20,"method":"tools/call",
             "params":{"name":"web_submit","arguments":{"url":"https://walk.test/","form":1}}});
         let resp = dispatch_tool(msg, engine_with(html)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert!(out["handle"].as_str().is_some(), "POST result mints a handle");
-        assert!(out.get("from_handle").is_none(), "hop 1 came from a URL, not a handle");
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(
+            out["handle"].as_str().is_some(),
+            "POST result mints a handle"
+        );
+        assert!(
+            out.get("from_handle").is_none(),
+            "hop 1 came from a URL, not a handle"
+        );
 
         // Hop 2 THROUGH the handle: the same engine must be reused (the
         // result store is in-memory), and the input handle must be echoed.
@@ -654,14 +771,23 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":21,"method":"tools/call",
             "params":{"name":"web_submit","arguments":{"url":"https://walk.test/","form":1}}});
         let resp = dispatch_tool(msg, Arc::clone(&engine)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         let handle = out["handle"].as_str().unwrap().to_string();
         let msg = json!({"jsonrpc":"2.0","id":22,"method":"tools/call",
             "params":{"name":"web_submit","arguments":{"url":handle,"form":1}}});
         let resp = dispatch_tool(msg, engine).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(out["from_handle"].as_str(), Some(handle.as_str()), "the hop chain is auditable");
-        assert!(out["handle"].as_str().is_some(), "…and the walk can continue");
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            out["from_handle"].as_str(),
+            Some(handle.as_str()),
+            "the hop chain is auditable"
+        );
+        assert!(
+            out["handle"].as_str().is_some(),
+            "…and the walk can continue"
+        );
     }
 
     #[tokio::test]
@@ -670,9 +796,13 @@ mod tests {
         let msg = json!({"jsonrpc":"2.0","id":12,"method":"tools/call",
             "params":{"name":"web_fetch","arguments":{"url":"https://portal.test/"}}});
         let resp = dispatch_tool(msg, engine_with(&html)).await;
-        let out: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(out["links_total"], 150);
-        assert_eq!(out["links"].as_array().unwrap().len(), LINK_CAP,
-            "one portal page must not dump 570 links into the context");
+        assert_eq!(
+            out["links"].as_array().unwrap().len(),
+            LINK_CAP,
+            "one portal page must not dump 570 links into the context"
+        );
     }
 }

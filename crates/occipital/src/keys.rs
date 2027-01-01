@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub struct Keys {
-    file:   PathBuf,
+    file: PathBuf,
     stored: BTreeMap<String, String>,
 }
 
@@ -18,7 +18,10 @@ impl Keys {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        Self { file: file.to_path_buf(), stored }
+        Self {
+            file: file.to_path_buf(),
+            stored,
+        }
     }
 
     /// Resolve a provider's key: env `OCCIPITAL_<PROVIDER>_KEY` first, else file.
@@ -33,7 +36,8 @@ impl Keys {
     }
 
     pub fn set(&mut self, provider: &str, key: &str) {
-        self.stored.insert(provider.to_ascii_lowercase(), key.to_string());
+        self.stored
+            .insert(provider.to_ascii_lowercase(), key.to_string());
     }
 
     pub fn remove(&mut self, provider: &str) -> bool {
@@ -42,7 +46,10 @@ impl Keys {
 
     /// Stored providers with a **redacted** preview (never the full key).
     pub fn list(&self) -> Vec<(String, String)> {
-        self.stored.iter().map(|(p, k)| (p.clone(), redact(k))).collect()
+        self.stored
+            .iter()
+            .map(|(p, k)| (p.clone(), redact(k)))
+            .collect()
     }
 
     /// Persist the store as `0600` JSON.
@@ -84,10 +91,18 @@ mod tests {
             k.save().unwrap();
         }
         let k = Keys::load(&file);
-        assert_eq!(k.get("brave").as_deref(), Some("secrettoken123"), "case-insensitive");
+        assert_eq!(
+            k.get("brave").as_deref(),
+            Some("secrettoken123"),
+            "case-insensitive"
+        );
         let listed = k.list();
         assert_eq!(listed[0].0, "brave");
-        assert!(!listed[0].1.contains("secret"), "list redacts: {}", listed[0].1);
+        assert!(
+            !listed[0].1.contains("secret"),
+            "list redacts: {}",
+            listed[0].1
+        );
         assert!(listed[0].1.contains('…'));
     }
 
@@ -109,6 +124,10 @@ mod tests {
         std::env::set_var("OCCIPITAL_BING_KEY", "fromenv");
         assert_eq!(k.get("bing").as_deref(), Some("fromenv"), "env wins");
         std::env::remove_var("OCCIPITAL_BING_KEY");
-        assert_eq!(k.get("bing").as_deref(), Some("fromfile"), "falls back to file");
+        assert_eq!(
+            k.get("bing").as_deref(),
+            Some("fromfile"),
+            "falls back to file"
+        );
     }
 }

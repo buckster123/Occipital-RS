@@ -31,8 +31,14 @@ mod tests {
 
     #[test]
     fn halves_every_half_life() {
-        assert!((decay_factor(100.0, 100.0) - 0.5).abs() < 1e-9, "one half-life → 0.5");
-        assert!((decay_factor(200.0, 100.0) - 0.25).abs() < 1e-9, "two → 0.25");
+        assert!(
+            (decay_factor(100.0, 100.0) - 0.5).abs() < 1e-9,
+            "one half-life → 0.5"
+        );
+        assert!(
+            (decay_factor(200.0, 100.0) - 0.25).abs() < 1e-9,
+            "two → 0.25"
+        );
     }
 
     #[test]
@@ -48,7 +54,13 @@ mod tests {
     #[test]
     fn effective_salience_scales_with_decay() {
         // A high stored salience, long unused, drops below a typical GC floor.
-        assert!(effective_salience(1.0, 0.0, 100.0) > 0.99, "fresh keeps its salience");
-        assert!(effective_salience(1.0, 400.0, 100.0) < 0.1, "long disuse → near zero");
+        assert!(
+            effective_salience(1.0, 0.0, 100.0) > 0.99,
+            "fresh keeps its salience"
+        );
+        assert!(
+            effective_salience(1.0, 400.0, 100.0) < 0.1,
+            "long disuse → near zero"
+        );
     }
 }
