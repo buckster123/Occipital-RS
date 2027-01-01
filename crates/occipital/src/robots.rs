@@ -11,20 +11,23 @@
 
 #[derive(Debug)]
 struct Rule {
-    allow:   bool,
+    allow: bool,
     pattern: String,
 }
 
 #[derive(Debug)]
 pub struct Robots {
-    rules:           Vec<Rule>,
+    rules: Vec<Rule>,
     pub crawl_delay: Option<f64>,
 }
 
 impl Robots {
     /// Allow-all (used for a missing/unreadable robots.txt).
     pub fn allow_all() -> Self {
-        Self { rules: Vec::new(), crawl_delay: None }
+        Self {
+            rules: Vec::new(),
+            crawl_delay: None,
+        }
     }
 
     /// Parse `txt`, selecting the rule group most specific to `ua_token` (a
@@ -38,7 +41,9 @@ impl Robots {
         let mut crawl_delay: Option<f64> = None;
         let mut last_was_rule = false;
 
-        let flush = |agents: &mut Vec<String>, rules: &mut Vec<Rule>, cd: &mut Option<f64>,
+        let flush = |agents: &mut Vec<String>,
+                     rules: &mut Vec<Rule>,
+                     cd: &mut Option<f64>,
                      groups: &mut Vec<(Vec<String>, Vec<Rule>, Option<f64>)>| {
             if !agents.is_empty() || !rules.is_empty() {
                 groups.push((std::mem::take(agents), std::mem::take(rules), cd.take()));
@@ -50,7 +55,9 @@ impl Robots {
             if line.is_empty() {
                 continue;
             }
-            let Some((field, value)) = line.split_once(':') else { continue };
+            let Some((field, value)) = line.split_once(':') else {
+                continue;
+            };
             let field = field.trim().to_ascii_lowercase();
             let value = value.trim().to_string();
             match field.as_str() {
@@ -63,13 +70,19 @@ impl Robots {
                 }
                 "disallow" => {
                     if !value.is_empty() {
-                        rules.push(Rule { allow: false, pattern: value });
+                        rules.push(Rule {
+                            allow: false,
+                            pattern: value,
+                        });
                     }
                     last_was_rule = true;
                 }
                 "allow" => {
                     if !value.is_empty() {
-                        rules.push(Rule { allow: true, pattern: value });
+                        rules.push(Rule {
+                            allow: true,
+                            pattern: value,
+                        });
                     }
                     last_was_rule = true;
                 }
@@ -100,7 +113,10 @@ impl Robots {
         match chosen {
             Some(i) => {
                 let (_, rules, cd) = groups.swap_remove(i);
-                Self { rules, crawl_delay: cd }
+                Self {
+                    rules,
+                    crawl_delay: cd,
+                }
             }
             None => Self::allow_all(),
         }
@@ -150,10 +166,7 @@ fn path_matches(pattern: &str, path: &str) -> bool {
             }
         }
     }
-    if anchored_end && !ends_with_star && pos != path.len() {
-        return false;
-    }
-    true
+    !(anchored_end && !ends_with_star && pos != path.len())
 }
 
 #[cfg(test)]
@@ -182,7 +195,10 @@ mod tests {
     fn allow_overrides_disallow_by_longest_match() {
         let r = Robots::parse("User-agent: *\nDisallow: /a\nAllow: /a/b", "occipital");
         assert!(r.allowed("/a/b/c"), "more specific Allow wins");
-        assert!(!r.allowed("/a/x"), "still blocked where only Disallow matches");
+        assert!(
+            !r.allowed("/a/x"),
+            "still blocked where only Disallow matches"
+        );
     }
 
     #[test]
