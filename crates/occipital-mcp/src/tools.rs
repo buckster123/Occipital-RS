@@ -149,7 +149,9 @@ fn tool_schema(name: &str) -> Value {
             }
         }),
         // Should be unreachable: TOOL_NAMES is the source of truth.
-        other => json!({ "name": other, "description": "(unknown)", "inputSchema": { "type": "object" } }),
+        other => {
+            json!({ "name": other, "description": "(unknown)", "inputSchema": { "type": "object" } })
+        }
     }
 }
 
@@ -162,9 +164,17 @@ mod tests {
         for &name in TOOL_NAMES {
             let s = tool_schema(name);
             assert_eq!(s["name"], name);
-            assert!(s["description"].as_str().map(|d| !d.is_empty()).unwrap_or(false),
-                "{name} needs a description");
-            assert_eq!(s["inputSchema"]["type"], "object", "{name} schema must be an object");
+            assert!(
+                s["description"]
+                    .as_str()
+                    .map(|d| !d.is_empty())
+                    .unwrap_or(false),
+                "{name} needs a description"
+            );
+            assert_eq!(
+                s["inputSchema"]["type"], "object",
+                "{name} schema must be an object"
+            );
         }
     }
 

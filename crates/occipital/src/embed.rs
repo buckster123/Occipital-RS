@@ -74,10 +74,11 @@ mod fast {
     impl FastEmbedder {
         pub fn new(model_id: &str) -> anyhow::Result<Self> {
             let model = map_model(model_id)?;
-            let te = TextEmbedding::try_new(
-                InitOptions::new(model).with_show_download_progress(false),
-            )?;
-            Ok(Self { model: Mutex::new(te) })
+            let te =
+                TextEmbedding::try_new(InitOptions::new(model).with_show_download_progress(false))?;
+            Ok(Self {
+                model: Mutex::new(te),
+            })
         }
     }
 
@@ -124,7 +125,10 @@ impl Default for BagOfWordsEmbedder {
 impl Embedder for BagOfWordsEmbedder {
     fn embed(&self, text: &str) -> anyhow::Result<Vec<f32>> {
         let mut v = vec![0f32; self.dim];
-        for tok in text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()) {
+        for tok in text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|t| !t.is_empty())
+        {
             let mut h: u32 = 2_166_136_261;
             for b in tok.to_lowercase().bytes() {
                 h ^= b as u32;
@@ -142,8 +146,14 @@ mod tests {
 
     #[test]
     fn cosine_basics() {
-        assert!((cosine(&[1.0, 0.0], &[1.0, 0.0]) - 1.0).abs() < 1e-6, "identical → 1");
-        assert!(cosine(&[1.0, 0.0], &[0.0, 1.0]).abs() < 1e-6, "orthogonal → 0");
+        assert!(
+            (cosine(&[1.0, 0.0], &[1.0, 0.0]) - 1.0).abs() < 1e-6,
+            "identical → 1"
+        );
+        assert!(
+            cosine(&[1.0, 0.0], &[0.0, 1.0]).abs() < 1e-6,
+            "orthogonal → 0"
+        );
         assert_eq!(cosine(&[1.0], &[1.0, 2.0]), 0.0, "mismatched length → 0");
         assert_eq!(cosine(&[], &[]), 0.0, "empty → 0");
     }
@@ -154,6 +164,9 @@ mod tests {
         let q = e.embed("rust async programming").unwrap();
         let near = e.embed("async programming in rust").unwrap();
         let far = e.embed("baking sourdough bread").unwrap();
-        assert!(cosine(&q, &near) > cosine(&q, &far), "topical overlap ranks higher");
+        assert!(
+            cosine(&q, &near) > cosine(&q, &far),
+            "topical overlap ranks higher"
+        );
     }
 }

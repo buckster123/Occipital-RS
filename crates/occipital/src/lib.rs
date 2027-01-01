@@ -35,9 +35,9 @@ pub use curate::{
 };
 pub use embed::{cosine, make_embedder, Embedder};
 pub use engine::{ClickReport, DomView, Engine, IndexedLink, RecallHit, SentField, SubmitReport};
-pub use keys::Keys;
 pub use extract::{extract, extract_bytes, Form, FormField, Link, Page};
 pub use fetch::{FetchResponse, Fetcher, HttpRequest, Method, PoliteFetcher};
+pub use keys::Keys;
 pub use providers::{SearchProvider, SearchResult};
 pub use relate::{DistillMeta, RelatedPage};
 pub use session::{Cookie, CookieJar, HeaderRules};

@@ -28,14 +28,14 @@ pub enum Source {
 
 #[derive(Debug, Clone)]
 pub struct FetchResponse {
-    pub final_url:     String,
-    pub status:        u16,
-    pub content_type:  Option<String>,
+    pub final_url: String,
+    pub status: u16,
+    pub content_type: Option<String>,
     /// Validators captured from the response, for a later conditional refresh.
-    pub etag:          Option<String>,
+    pub etag: Option<String>,
     pub last_modified: Option<String>,
-    pub body:          Vec<u8>,
-    pub source:        Source,
+    pub body: Vec<u8>,
+    pub source: Source,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,17 +49,23 @@ pub enum Method {
 /// deliberate provider API calls.
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
-    pub method:  Method,
-    pub url:     String,
+    pub method: Method,
+    pub url: String,
     pub headers: Vec<(String, String)>,
-    pub body:    Option<Vec<u8>>,
-    pub robots:  bool,
+    pub body: Option<Vec<u8>>,
+    pub robots: bool,
 }
 
 impl HttpRequest {
     /// A no-robots GET with headers (Brave/Bing-style keyed APIs).
     pub fn get_api(url: impl Into<String>, headers: Vec<(String, String)>) -> Self {
-        Self { method: Method::Get, url: url.into(), headers, body: None, robots: false }
+        Self {
+            method: Method::Get,
+            url: url.into(),
+            headers,
+            body: None,
+            robots: false,
+        }
     }
     /// A no-robots POST with a JSON body (Tavily-style keyed APIs).
     pub fn post_json(url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
@@ -78,7 +84,10 @@ impl HttpRequest {
         Self {
             method: Method::Post,
             url: url.into(),
-            headers: vec![("content-type".into(), "application/x-www-form-urlencoded".into())],
+            headers: vec![(
+                "content-type".into(),
+                "application/x-www-form-urlencoded".into(),
+            )],
             body: Some(body.into()),
             robots: true,
         }
@@ -138,16 +147,16 @@ const MAX_CRAWL_DELAY: Duration = Duration::from_secs(60);
 /// is a feature, not a hack).
 #[derive(Debug, Clone, Serialize)]
 pub struct RequestEntry {
-    pub at:          DateTime<Utc>,
-    pub method:      String,
-    pub url:         String,
+    pub at: DateTime<Utc>,
+    pub method: String,
+    pub url: String,
     /// `None` when the request never produced a response (error / blocked).
-    pub status:      Option<u16>,
+    pub status: Option<u16>,
     /// Milliseconds spent waiting on the per-domain politeness budget.
-    pub wait_ms:     u64,
+    pub wait_ms: u64,
     /// Milliseconds spent on the wire.
     pub duration_ms: u64,
-    pub error:       Option<String>,
+    pub error: Option<String>,
 }
 
 /// Where request records go. The cache implements this; `fetch` stays the
@@ -157,23 +166,23 @@ pub trait RequestSink: Send + Sync {
 }
 
 pub struct PoliteFetcher {
-    client:         reqwest::Client,
-    limiter:        DomainLimiter,
-    sem:            Semaphore,
+    client: reqwest::Client,
+    limiter: DomainLimiter,
+    sem: Semaphore,
     /// host → (rules, fetched_at). Re-fetched once past `robots_ttl`.
-    robots:         Mutex<HashMap<String, (Arc<Robots>, Instant)>>,
-    robots_ttl:     Duration,
+    robots: Mutex<HashMap<String, (Arc<Robots>, Instant)>>,
+    robots_ttl: Duration,
     respect_robots: bool,
-    ua_token:       String,
+    ua_token: String,
     max_body_bytes: usize,
-    max_retries:    u32,
+    max_retries: u32,
     /// Optional request log (wired to the cache by the engine).
-    sink:           Option<Arc<dyn RequestSink>>,
+    sink: Option<Arc<dyn RequestSink>>,
     /// Operator-configured per-domain headers (empty by default).
-    header_rules:   HeaderRules,
+    header_rules: HeaderRules,
     /// The session jar, when `OCCIPITAL_COOKIES` is on. Held so the fetcher can
     /// report/manage it; reqwest drives it automatically as the cookie provider.
-    cookies:        Option<Arc<CookieJar>>,
+    cookies: Option<Arc<CookieJar>>,
 }
 
 impl PoliteFetcher {
@@ -229,17 +238,17 @@ impl PoliteFetcher {
 
         Ok(Self {
             client: builder.build()?,
-            limiter:        DomainLimiter::new(cfg.rate_per_domain, JITTER_FRAC),
-            sem:            Semaphore::new(cfg.max_concurrency.max(1)),
-            robots:         Mutex::new(HashMap::new()),
-            robots_ttl:     Duration::from_secs(cfg.robots_ttl_secs),
+            limiter: DomainLimiter::new(cfg.rate_per_domain, JITTER_FRAC),
+            sem: Semaphore::new(cfg.max_concurrency.max(1)),
+            robots: Mutex::new(HashMap::new()),
+            robots_ttl: Duration::from_secs(cfg.robots_ttl_secs),
             respect_robots: cfg.respect_robots,
-            ua_token:       ua_token(&cfg.user_agent),
+            ua_token: ua_token(&cfg.user_agent),
             max_body_bytes: cfg.max_body_bytes,
-            max_retries:    cfg.max_retries,
+            max_retries: cfg.max_retries,
             header_rules,
             cookies,
-            sink:           None,
+            sink: None,
         })
     }
 
@@ -254,17 +263,25 @@ impl PoliteFetcher {
         self.cookies.clone()
     }
 
-    fn log(&self, method: Method, url: &str, status: Option<u16>, wait: Duration, started: Instant, error: Option<String>) {
+    fn log(
+        &self,
+        method: Method,
+        url: &str,
+        status: Option<u16>,
+        wait: Duration,
+        started: Instant,
+        error: Option<String>,
+    ) {
         let Some(sink) = &self.sink else { return };
         sink.record(RequestEntry {
-            at:          Utc::now(),
-            method:      match method {
+            at: Utc::now(),
+            method: match method {
                 Method::Get => "GET".into(),
                 Method::Post => "POST".into(),
             },
-            url:         url.to_string(),
+            url: url.to_string(),
             status,
-            wait_ms:     wait.as_millis() as u64,
+            wait_ms: wait.as_millis() as u64,
             duration_ms: started.elapsed().as_millis() as u64,
             error,
         });
@@ -321,12 +338,19 @@ impl PoliteFetcher {
                     );
                 }
                 if self.limiter.set_min_interval(bucket, applied) {
-                    tracing::info!(bucket, secs = applied.as_secs_f64(), "honoring robots Crawl-delay");
+                    tracing::info!(
+                        bucket,
+                        secs = applied.as_secs_f64(),
+                        "honoring robots Crawl-delay"
+                    );
                 }
             }
         }
         let robots = Arc::new(robots);
-        self.robots.lock().await.insert(origin, (robots.clone(), Instant::now()));
+        self.robots
+            .lock()
+            .await
+            .insert(origin, (robots.clone(), Instant::now()));
         robots
     }
 }
@@ -387,7 +411,10 @@ impl PoliteFetcher {
             match req.send().await {
                 Ok(resp) => {
                     let status = resp.status();
-                    if retriable && (status.as_u16() == 429 || status.as_u16() == 503) && attempt < self.max_retries {
+                    if retriable
+                        && (status.as_u16() == 429 || status.as_u16() == 503)
+                        && attempt < self.max_retries
+                    {
                         let wait = retry_after(&resp)
                             .unwrap_or_else(|| backoff_delay(attempt, BACKOFF_BASE, BACKOFF_CAP));
                         attempt += 1;
@@ -397,13 +424,26 @@ impl PoliteFetcher {
                     }
                     if let Some(len) = resp.content_length() {
                         if len as usize > self.max_body_bytes {
-                            let msg = format!("body too large: {len} bytes > cap {}", self.max_body_bytes);
-                            self.log(method, parsed.as_str(), Some(status.as_u16()), wait, started, Some(msg.clone()));
+                            let msg = format!(
+                                "body too large: {len} bytes > cap {}",
+                                self.max_body_bytes
+                            );
+                            self.log(
+                                method,
+                                parsed.as_str(),
+                                Some(status.as_u16()),
+                                wait,
+                                started,
+                                Some(msg.clone()),
+                            );
                             anyhow::bail!(msg);
                         }
                     }
                     let header = |h: reqwest::header::HeaderName| {
-                        resp.headers().get(h).and_then(|v| v.to_str().ok()).map(String::from)
+                        resp.headers()
+                            .get(h)
+                            .and_then(|v| v.to_str().ok())
+                            .map(String::from)
                     };
                     let final_url = resp.url().to_string();
                     let content_type = header(reqwest::header::CONTENT_TYPE);
@@ -424,13 +464,21 @@ impl PoliteFetcher {
                     });
                 }
                 Err(e) => {
-                    if retriable && attempt < self.max_retries && (e.is_timeout() || e.is_connect()) {
+                    if retriable && attempt < self.max_retries && (e.is_timeout() || e.is_connect())
+                    {
                         let backoff = backoff_delay(attempt, BACKOFF_BASE, BACKOFF_CAP);
                         attempt += 1;
                         tokio::time::sleep(backoff).await;
                         continue;
                     }
-                    self.log(method, parsed.as_str(), None, wait, started, Some(e.to_string()));
+                    self.log(
+                        method,
+                        parsed.as_str(),
+                        None,
+                        wait,
+                        started,
+                        Some(e.to_string()),
+                    );
                     return Err(e.into());
                 }
             }
@@ -450,7 +498,14 @@ impl PoliteFetcher {
             if !robots.allowed(&path_q) {
                 // A refusal is part of the trail: the log should show *why*
                 // nothing was fetched.
-                self.log(Method::Get, url, None, Duration::ZERO, Instant::now(), Some("blocked by robots.txt".into()));
+                self.log(
+                    Method::Get,
+                    url,
+                    None,
+                    Duration::ZERO,
+                    Instant::now(),
+                    Some("blocked by robots.txt".into()),
+                );
                 anyhow::bail!("blocked by robots.txt: {url}");
             }
         }
@@ -494,7 +549,8 @@ impl Fetcher for PoliteFetcher {
         if req.robots {
             self.robots_gate(&parsed, &req.url).await?;
         }
-        self.send_core(parsed, req.method, req.headers, req.body).await
+        self.send_core(parsed, req.method, req.headers, req.body)
+            .await
     }
 }
 
@@ -507,7 +563,11 @@ fn method_retriable(method: Method) -> bool {
 
 /// Extract the product token from a UA string: `"Occipital/0.1 (…)"` → `"occipital"`.
 fn ua_token(ua: &str) -> String {
-    ua.split('/').next().unwrap_or(ua).trim().to_ascii_lowercase()
+    ua.split('/')
+        .next()
+        .unwrap_or(ua)
+        .trim()
+        .to_ascii_lowercase()
 }
 
 /// Parse a `Retry-After` header as whole seconds (HTTP-date form falls back to
@@ -562,9 +622,15 @@ mod tests {
         // Regression: `host_str()` drops the port, so robots.txt was fetched
         // from :80 and 404'd into allow-all — silently unpoliced.
         let u = Url::parse("http://127.0.0.1:8791/deep/page.html?q=1").unwrap();
-        assert_eq!(robots_url(&u).unwrap().as_str(), "http://127.0.0.1:8791/robots.txt");
+        assert_eq!(
+            robots_url(&u).unwrap().as_str(),
+            "http://127.0.0.1:8791/robots.txt"
+        );
         let u = Url::parse("https://example.com/a/b").unwrap();
-        assert_eq!(robots_url(&u).unwrap().as_str(), "https://example.com/robots.txt");
+        assert_eq!(
+            robots_url(&u).unwrap().as_str(),
+            "https://example.com/robots.txt"
+        );
     }
 
     #[test]

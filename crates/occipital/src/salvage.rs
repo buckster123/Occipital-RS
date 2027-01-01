@@ -39,7 +39,7 @@ const MAX_SECTION_CHARS: usize = 4_000;
 pub(crate) struct Salvage {
     pub markdown: String,
     /// Discovered RSS/Atom feeds (appended to the page's link list).
-    pub links:    Vec<Link>,
+    pub links: Vec<Link>,
 }
 
 /// Whether extracted markdown is thin enough to try salvage.
@@ -55,7 +55,9 @@ pub(crate) fn is_thin(markdown: &str) -> bool {
 /// Whether the document leans on scripts enough that a thin body plausibly
 /// means client-side rendering (≥ 2 external scripts, or a big inline one).
 pub(crate) fn scripts_heavy(doc: &Html) -> bool {
-    let Ok(sel) = Selector::parse("script") else { return false };
+    let Ok(sel) = Selector::parse("script") else {
+        return false;
+    };
     let mut external = 0usize;
     for s in doc.select(&sel) {
         if s.value().attr("src").is_some() {
@@ -115,7 +117,10 @@ pub(crate) fn salvage(doc: &Html, base: Option<&Url>) -> Option<Salvage> {
     if md.is_empty() {
         return None;
     }
-    Some(Salvage { markdown: md, links })
+    Some(Salvage {
+        markdown: md,
+        links,
+    })
 }
 
 // ---- ld+json ---------------------------------------------------------------
@@ -129,7 +134,9 @@ fn ld_json_sections(doc: &Html) -> Vec<String> {
     let mut out = Vec::new();
     for script in doc.select(&sel) {
         let text = script.text().collect::<String>();
-        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
         for entity in flatten_entities(&v) {
             if let Some(section) = entity_section(entity) {
                 out.push(section);
@@ -152,7 +159,12 @@ fn flatten_entities(v: &Value) -> Vec<&Value> {
 }
 
 fn entity_section(v: &Value) -> Option<String> {
-    let get = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let get = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
     let title = get("headline").or_else(|| get("name"));
     let desc = get("description");
     let body = get("articleBody").or_else(|| get("text"));
@@ -184,7 +196,9 @@ fn entity_section(v: &Value) -> Option<String> {
 
 /// Prose harvested from every parseable state blob in the document.
 fn state_blob_prose(doc: &Html) -> Vec<String> {
-    let Ok(sel) = Selector::parse("script") else { return Vec::new() };
+    let Ok(sel) = Selector::parse("script") else {
+        return Vec::new();
+    };
     let mut seen: HashSet<String> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
     let mut budget = MAX_HARVEST_CHARS;
@@ -223,7 +237,12 @@ fn state_blob_prose(doc: &Html) -> Vec<String> {
 /// object literals that aren't JSON (functions, unquoted keys) fail the parse
 /// and are skipped — no script is ever *executed*.
 fn assignment_json(script: &str) -> Option<Value> {
-    const MARKERS: &[&str] = &["window.__", "__INITIAL_STATE__", "__PRELOADED_STATE__", "__NUXT__"];
+    const MARKERS: &[&str] = &[
+        "window.__",
+        "__INITIAL_STATE__",
+        "__PRELOADED_STATE__",
+        "__NUXT__",
+    ];
     if !MARKERS.iter().any(|m| script.contains(m)) {
         return None;
     }
@@ -233,15 +252,31 @@ fn assignment_json(script: &str) -> Option<Value> {
 }
 
 const CONTENT_KEYS: &[&str] = &[
-    "title", "headline", "name", "description", "summary", "articlebody", "body", "text",
-    "content", "excerpt", "caption", "subtitle",
+    "title",
+    "headline",
+    "name",
+    "description",
+    "summary",
+    "articlebody",
+    "body",
+    "text",
+    "content",
+    "excerpt",
+    "caption",
+    "subtitle",
 ];
 
 const MAX_HARVEST_DEPTH: usize = 24;
 
 /// Walk a JSON value collecting prose: values under content-ish keys, plus any
 /// string that reads like a sentence. Bounded and deduped.
-fn harvest(v: &Value, seen: &mut HashSet<String>, out: &mut Vec<String>, budget: &mut usize, depth: usize) {
+fn harvest(
+    v: &Value,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<String>,
+    budget: &mut usize,
+    depth: usize,
+) {
     if out.len() >= MAX_HARVEST_STRINGS || *budget == 0 || depth > MAX_HARVEST_DEPTH {
         return;
     }
@@ -269,7 +304,13 @@ fn harvest(v: &Value, seen: &mut HashSet<String>, out: &mut Vec<String>, budget:
     }
 }
 
-fn take_if_prose(s: &str, key_hit: bool, seen: &mut HashSet<String>, out: &mut Vec<String>, budget: &mut usize) {
+fn take_if_prose(
+    s: &str,
+    key_hit: bool,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<String>,
+    budget: &mut usize,
+) {
     if out.len() >= MAX_HARVEST_STRINGS || *budget == 0 {
         return;
     }
@@ -303,7 +344,10 @@ fn looks_like_prose(s: &str, min_len: usize) -> bool {
     if words < min_len / 10 {
         return false; // slugs and identifiers have few spaces
     }
-    let alpha = s.chars().filter(|c| c.is_alphabetic() || c.is_whitespace()).count();
+    let alpha = s
+        .chars()
+        .filter(|c| c.is_alphabetic() || c.is_whitespace())
+        .count();
     alpha * 10 >= s.chars().count() * 6 // ≥60% letters+spaces
 }
 
@@ -312,7 +356,9 @@ fn looks_like_prose(s: &str, min_len: usize) -> bool {
 /// Text of `<noscript>` fallbacks. html5ever parses noscript children as raw
 /// text (scripting on), so the markup arrives as a string — strip it.
 fn noscript_text(doc: &Html) -> String {
-    let Ok(sel) = Selector::parse("noscript") else { return String::new() };
+    let Ok(sel) = Selector::parse("noscript") else {
+        return String::new();
+    };
     let mut out = String::new();
     for n in doc.select(&sel) {
         let t = collapse_ws(&strip_markup(&n.text().collect::<String>()));
@@ -330,14 +376,20 @@ fn noscript_text(doc: &Html) -> String {
 /// RSS/Atom feeds advertised via `<link rel=alternate>` — a JS-only page often
 /// still has a perfectly readable feed.
 fn feed_links(doc: &Html, base: Option<&Url>) -> Vec<Link> {
-    let Ok(sel) = Selector::parse("link[rel='alternate']") else { return Vec::new() };
+    let Ok(sel) = Selector::parse("link[rel='alternate']") else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for l in doc.select(&sel) {
         let ty = l.value().attr("type").unwrap_or("").to_ascii_lowercase();
         if !(ty.contains("rss") || ty.contains("atom")) {
             continue;
         }
-        let Some(url) = l.value().attr("href").and_then(|h| crate::extract::resolve(base, h)) else {
+        let Some(url) = l
+            .value()
+            .attr("href")
+            .and_then(|h| crate::extract::resolve(base, h))
+        else {
             continue;
         };
         let text = l.value().attr("title").unwrap_or("feed").trim().to_string();
@@ -380,7 +432,9 @@ mod tests {
     #[test]
     fn thin_ignores_form_annotations() {
         assert!(is_thin("short"));
-        assert!(is_thin("[form#1 → GET /search — text \"q\" · submit \"Go\"]\nshort"));
+        assert!(is_thin(
+            "[form#1 → GET /search — text \"q\" · submit \"Go\"]\nshort"
+        ));
         let long = "long enough content ".repeat(20);
         assert!(!is_thin(&long));
     }
@@ -388,7 +442,9 @@ mod tests {
     #[test]
     fn scripts_heavy_needs_real_script_weight() {
         assert!(!scripts_heavy(&doc("<body><p>static</p></body>")));
-        assert!(!scripts_heavy(&doc("<body><script>var a=1;</script></body>")));
+        assert!(!scripts_heavy(&doc(
+            "<body><script>var a=1;</script></body>"
+        )));
         assert!(scripts_heavy(&doc(
             "<body><script src='/a.js'></script><script src='/b.js'></script></body>"
         )));
@@ -407,7 +463,11 @@ mod tests {
         let s = salvage(&doc(html), None).expect("salvaged");
         assert!(s.markdown.contains("## Rust ships new release"));
         assert!(s.markdown.contains("faster builds"));
-        assert!(s.markdown.contains("announced the release today"), "HTML stripped: {}", s.markdown);
+        assert!(
+            s.markdown.contains("announced the release today"),
+            "HTML stripped: {}",
+            s.markdown
+        );
         assert!(!s.markdown.contains("<p>"), "no raw tags: {}", s.markdown);
     }
 
@@ -422,10 +482,17 @@ mod tests {
                 "authorId":"a1b2c3"}}},"page":"/p/[slug]"}
             </script></body>"#;
         let s = salvage(&doc(html), None).expect("salvaged");
-        assert!(s.markdown.contains("Understanding polite crawlers"), "{}", s.markdown);
+        assert!(
+            s.markdown.contains("Understanding polite crawlers"),
+            "{}",
+            s.markdown
+        );
         assert!(s.markdown.contains("identifies itself honestly"));
         assert!(!s.markdown.contains("a1b2c3"), "ids are not prose");
-        assert!(!s.markdown.contains("/p/[slug]"), "route templates are not prose");
+        assert!(
+            !s.markdown.contains("/p/[slug]"),
+            "route templates are not prose"
+        );
     }
 
     #[test]
@@ -434,8 +501,12 @@ mod tests {
         let s = salvage(&doc(ok), None).expect("salvaged");
         assert!(s.markdown.contains("readable without running any script"));
 
-        let js_only = r#"<body><script>window.__NUXT__=(function(a){return {data:a}}("x"));</script></body>"#;
-        assert!(salvage(&doc(js_only), None).is_none(), "JS literals are skipped, not executed");
+        let js_only =
+            r#"<body><script>window.__NUXT__=(function(a){return {data:a}}("x"));</script></body>"#;
+        assert!(
+            salvage(&doc(js_only), None).is_none(),
+            "JS literals are skipped, not executed"
+        );
     }
 
     #[test]
@@ -449,7 +520,10 @@ mod tests {
         let base = Url::parse("https://site.test/").unwrap();
         let s = salvage(&doc(html), Some(&base)).expect("salvaged");
         assert!(s.markdown.contains("full archive remains available"));
-        assert!(!s.markdown.contains("enable JavaScript"), "boilerplate skipped");
+        assert!(
+            !s.markdown.contains("enable JavaScript"),
+            "boilerplate skipped"
+        );
         assert_eq!(s.links[0].url, "https://site.test/feed.xml");
         assert_eq!(s.links[0].text, "Site feed");
     }

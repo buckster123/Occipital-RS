@@ -8,7 +8,11 @@ use clap::{Parser, Subcommand};
 use occipital::{Config, Engine, Keys};
 
 #[derive(Parser)]
-#[command(name = "occipital", version, about = "The agent's reading cortex — web search, fetch, recall, cache ops")]
+#[command(
+    name = "occipital",
+    version,
+    about = "The agent's reading cortex — web search, fetch, recall, cache ops"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -132,10 +136,20 @@ async fn main() -> anyhow::Result<()> {
         Command::Search { query } => {
             let engine = Engine::from_config(&config)?;
             let (results, from_cache) = engine.search(&query, None, false).await?;
-            println!("# {} results via {}{}", results.len(), engine.provider_name(),
-                if from_cache { " [cached]" } else { "" });
+            println!(
+                "# {} results via {}{}",
+                results.len(),
+                engine.provider_name(),
+                if from_cache { " [cached]" } else { "" }
+            );
             for r in &results {
-                println!("\n{}. {}\n   {}\n   {}", r.rank + 1, r.title, r.url, r.snippet);
+                println!(
+                    "\n{}. {}\n   {}\n   {}",
+                    r.rank + 1,
+                    r.title,
+                    r.url,
+                    r.snippet
+                );
             }
         }
         Command::Fetch { url, fresh } => {
@@ -158,15 +172,35 @@ async fn main() -> anyhow::Result<()> {
             if view.from_cache {
                 eprintln!("[served from cache]");
             }
-            println!("{}  {}", view.url, view.title.as_deref().unwrap_or("(untitled)"));
-            println!("snapshot: {}", if view.snapshot { "held" } else { "expired/none" });
+            println!(
+                "{}  {}",
+                view.url,
+                view.title.as_deref().unwrap_or("(untitled)")
+            );
+            println!(
+                "snapshot: {}",
+                if view.snapshot {
+                    "held"
+                } else {
+                    "expired/none"
+                }
+            );
             if !view.forms.is_empty() {
                 println!("\nforms:");
                 for f in &view.forms {
-                    let fields = f.fields.iter()
+                    let fields = f
+                        .fields
+                        .iter()
                         .map(|x| format!("{} \"{}\"", x.kind, x.name))
-                        .collect::<Vec<_>>().join(" · ");
-                    println!("  #{} {} {} — {}", f.idx, f.method.to_uppercase(), f.action, fields);
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    println!(
+                        "  #{} {} {} — {}",
+                        f.idx,
+                        f.method.to_uppercase(),
+                        f.action,
+                        fields
+                    );
                 }
             }
             if !view.links.is_empty() {
@@ -191,10 +225,19 @@ async fn main() -> anyhow::Result<()> {
         Command::Submit { url, form, fields } => {
             let engine = Engine::from_config(&config)?;
             let r = engine.submit(&url, form, &fields).await?;
-            let sent = r.sent.iter()
+            let sent = r
+                .sent
+                .iter()
                 .map(|f| format!("{}={}", f.name, f.value))
-                .collect::<Vec<_>>().join(" ");
-            eprintln!("[form#{} {} {} — {}]", r.form, r.method.to_uppercase(), r.action, sent);
+                .collect::<Vec<_>>()
+                .join(" ");
+            eprintln!(
+                "[form#{} {} {} — {}]",
+                r.form,
+                r.method.to_uppercase(),
+                r.action,
+                sent
+            );
             if let Some(s) = r.status {
                 eprintln!("[status {s}]");
             }
@@ -210,8 +253,15 @@ async fn main() -> anyhow::Result<()> {
                 println!("(nothing recalled)");
             }
             for h in &hits {
-                let score = h.score.map(|s| format!("{s:.3}")).unwrap_or_else(|| "—".into());
-                let tags = if h.tags.is_empty() { String::new() } else { format!("  [{}]", h.tags.join(", ")) };
+                let score = h
+                    .score
+                    .map(|s| format!("{s:.3}"))
+                    .unwrap_or_else(|| "—".into());
+                let tags = if h.tags.is_empty() {
+                    String::new()
+                } else {
+                    format!("  [{}]", h.tags.join(", "))
+                };
                 println!("{score}  {}{tags}\n   {}\n", h.url, h.snippet);
             }
         }
@@ -219,15 +269,26 @@ async fn main() -> anyhow::Result<()> {
             let engine = Engine::from_config(&config)?;
             let report = engine.distill(url.as_deref(), limit).await?;
             for d in &report.distilled {
-                let cached = if d.from_cache { " [already distilled]" } else { "" };
-                println!("✓ {}{cached}\n   {}\n   tags: {}\n", d.url, d.summary, d.tags.join(", "));
+                let cached = if d.from_cache {
+                    " [already distilled]"
+                } else {
+                    ""
+                };
+                println!(
+                    "✓ {}{cached}\n   {}\n   tags: {}\n",
+                    d.url,
+                    d.summary,
+                    d.tags.join(", ")
+                );
             }
             for f in &report.failed {
                 println!("✗ {}\n   {}\n", f.url, f.error);
             }
             println!(
                 "distilled {} page(s), {} failed, {} still pending",
-                report.distilled.len(), report.failed.len(), report.remaining
+                report.distilled.len(),
+                report.failed.len(),
+                report.remaining
             );
         }
         Command::Related { url, limit } => {
@@ -241,11 +302,19 @@ async fn main() -> anyhow::Result<()> {
                 if !r.shared_tags.is_empty() {
                     why.push(format!("tags: {}", r.shared_tags.join(", ")));
                 }
-                println!("{:.1}  {}\n   {}\n   {}\n", r.score, r.url, r.summary_head, why.join(" · "));
+                println!(
+                    "{:.1}  {}\n   {}\n   {}\n",
+                    r.score,
+                    r.url,
+                    r.summary_head,
+                    why.join(" · ")
+                );
             }
             println!(
                 "{} neighbour(s) of {} ({} pages distilled)",
-                report.related.len(), report.url, report.distilled_total
+                report.related.len(),
+                report.url,
+                report.distilled_total
             );
         }
         Command::Status => {
@@ -266,13 +335,22 @@ async fn main() -> anyhow::Result<()> {
             println!("proxy:     {}", config.proxy.as_deref().unwrap_or("(none)"));
             println!(
                 "headers:   {}",
-                config.headers_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into())
+                config
+                    .headers_file
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "(none)".into())
             );
             println!("curation:  {:?}", config.curate.backend);
             println!(
                 "auto:      {:?} (every {}s, cap {}/24h)",
-                config.curate.auto, config.curate.auto_interval_secs,
-                if config.curate.auto_cap == 0 { "∞".to_string() } else { config.curate.auto_cap.to_string() }
+                config.curate.auto,
+                config.curate.auto_interval_secs,
+                if config.curate.auto_cap == 0 {
+                    "∞".to_string()
+                } else {
+                    config.curate.auto_cap.to_string()
+                }
             );
         }
         Command::Log { limit } => {
@@ -310,10 +388,19 @@ async fn main() -> anyhow::Result<()> {
                         println!("(no stored cookies)");
                     }
                     for c in all {
-                        let scope = if c.host_only { c.domain.clone() } else { format!(".{}", c.domain) };
+                        let scope = if c.host_only {
+                            c.domain.clone()
+                        } else {
+                            format!(".{}", c.domain)
+                        };
                         let exp = c.expires_rfc3339().unwrap_or_else(|| "session".into());
                         let flags = if c.secure { " secure" } else { "" };
-                        println!("{scope}{}  {} = {}  (expires {exp}{flags})", c.path, c.name, redact(&c.value));
+                        println!(
+                            "{scope}{}  {} = {}  (expires {exp}{flags})",
+                            c.path,
+                            c.name,
+                            redact(&c.value)
+                        );
                     }
                 }
                 CookiesAction::Clear { domain } => {

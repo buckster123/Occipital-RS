@@ -26,14 +26,14 @@ use crate::relate::{related_pages, RelatedPage};
 /// One hit from `web_recall` over already-read pages.
 #[derive(Debug, Clone, Serialize)]
 pub struct RecallHit {
-    pub url:     String,
-    pub title:   Option<String>,
+    pub url: String,
+    pub title: Option<String>,
     /// The distilled summary when the page is curated, else a raw-body preview.
     pub snippet: String,
     /// Cosine score (semantic recall) or `None` (FTS5 keyword recall).
-    pub score:   Option<f32>,
+    pub score: Option<f32>,
     /// Distilled topic tags (empty when the page isn't curated yet).
-    pub tags:    Vec<String>,
+    pub tags: Vec<String>,
     /// Whether `snippet` is curated knowledge rather than a raw preview.
     pub distilled: bool,
 }
@@ -41,26 +41,26 @@ pub struct RecallHit {
 /// One page successfully distilled by [`Engine::distill`].
 #[derive(Debug, Clone, Serialize)]
 pub struct DistilledPage {
-    pub url:        String,
-    pub title:      Option<String>,
-    pub summary:    String,
+    pub url: String,
+    pub title: Option<String>,
+    pub summary: String,
     pub key_points: Vec<String>,
-    pub entities:   Vec<String>,
-    pub tags:       Vec<String>,
-    pub model:      String,
-    pub backend:    String,
+    pub entities: Vec<String>,
+    pub tags: Vec<String>,
+    pub model: String,
+    pub backend: String,
     /// `true` when a current distillation already existed (no LLM call made).
     pub from_cache: bool,
     /// Top neighbours by shared entities/tags (see `relate`) — "this connects
     /// to what you already know". Empty (and off the wire) when nothing ties.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub related:    Vec<RelatedPage>,
+    pub related: Vec<RelatedPage>,
 }
 
 /// One page that failed to distill (the sweep continues past failures).
 #[derive(Debug, Clone, Serialize)]
 pub struct DistillFailure {
-    pub url:   String,
+    pub url: String,
     pub error: String,
 }
 
@@ -68,7 +68,7 @@ pub struct DistillFailure {
 #[derive(Debug, Clone, Serialize)]
 pub struct DistillReport {
     pub distilled: Vec<DistilledPage>,
-    pub failed:    Vec<DistillFailure>,
+    pub failed: Vec<DistillFailure>,
     /// Cached pages still awaiting distillation after this run.
     pub remaining: usize,
 }
@@ -97,9 +97,9 @@ pub struct RelatedReport {
 /// (Phase 13) will click by.
 #[derive(Debug, Clone, Serialize)]
 pub struct IndexedLink {
-    pub idx:  usize,
+    pub idx: usize,
     pub text: String,
-    pub url:  String,
+    pub url: String,
 }
 
 /// The element registry for one page (`web_dom`): links + forms with stable
@@ -107,18 +107,18 @@ pub struct IndexedLink {
 /// an interaction could resolve against it without a re-fetch).
 #[derive(Debug, Clone, Serialize)]
 pub struct DomView {
-    pub url:          String,
-    pub title:        Option<String>,
-    pub links:        Vec<IndexedLink>,
-    pub forms:        Vec<Form>,
+    pub url: String,
+    pub title: Option<String>,
+    pub links: Vec<IndexedLink>,
+    pub forms: Vec<Form>,
     pub content_hash: String,
-    pub from_cache:   bool,
-    pub snapshot:     bool,
+    pub from_cache: bool,
+    pub snapshot: bool,
     /// The page's content was mined from embedded data (the registry may be
     /// leaner than the rendered app would show).
-    pub salvaged:     bool,
+    pub salvaged: bool,
     /// Client-only page — the registry is what static HTML yields, no more.
-    pub js_required:  bool,
+    pub js_required: bool,
 }
 
 /// What an element selector (`web_click`) addresses: `link:N` or `form:N`.
@@ -153,7 +153,7 @@ fn parse_element(s: &str) -> anyhow::Result<ElementSel> {
 /// the wire carries the real value).
 #[derive(Debug, Clone, Serialize)]
 pub struct SentField {
-    pub name:  String,
+    pub name: String,
     pub value: String,
 }
 
@@ -162,40 +162,40 @@ pub struct SentField {
 #[derive(Debug, Clone, Serialize)]
 pub struct ClickReport {
     pub source_url: String,
-    pub element:    String,
+    pub element: String,
     /// The link href followed, or the clicked form's action.
     pub target_url: String,
-    pub page:       Page,
+    pub page: Page,
     pub from_cache: bool,
     /// HTTP status of a POST-form click (`None` for the read-through paths,
     /// where status is absorbed by the fetch pipeline).
-    pub status:     Option<u16>,
+    pub status: Option<u16>,
     /// Set when the result page is NOT addressable by URL (a POST result):
     /// pass it as the `url` of the next `web_dom`/`web_click`/`web_submit`
     /// to resolve ordinals against THIS page. See [`ResultStore`].
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub handle:     Option<String>,
+    pub handle: Option<String>,
 }
 
 /// The outcome of `web_submit`: what was sent, where, and the resulting page.
 #[derive(Debug, Clone, Serialize)]
 pub struct SubmitReport {
     pub source_url: String,
-    pub form:       usize,
-    pub action:     String,
-    pub method:     String,
-    pub sent:       Vec<SentField>,
+    pub form: usize,
+    pub action: String,
+    pub method: String,
+    pub sent: Vec<SentField>,
     /// HTTP status of a live POST (`None` on the GET path — served through the
     /// normal read-through pipeline).
-    pub status:     Option<u16>,
-    pub page:       Page,
+    pub status: Option<u16>,
+    pub page: Page,
     /// GET results cache like any page; a POST result is **never** cached (the
     /// URL alone cannot reproduce it).
-    pub cached:     bool,
+    pub cached: bool,
     /// Set when the result page is NOT addressable by URL (a POST result) —
     /// the ordinal-resolution handle for the next verb. See [`ResultStore`].
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub handle:     Option<String>,
+    pub handle: Option<String>,
 }
 
 /// A POST result is deliberately never in the durable page cache (the URL
@@ -217,13 +217,20 @@ struct ResultStore {
 
 struct StoredResult {
     page: Page,
-    at:   std::time::Instant,
+    at: std::time::Instant,
 }
 
 impl ResultStore {
     fn put(&mut self, handle: String, page: Page) {
-        self.entries.retain(|(h, r)| h != &handle && r.at.elapsed().as_secs() < RESULT_TTL_SECS);
-        self.entries.push((handle, StoredResult { page, at: std::time::Instant::now() }));
+        self.entries
+            .retain(|(h, r)| h != &handle && r.at.elapsed().as_secs() < RESULT_TTL_SECS);
+        self.entries.push((
+            handle,
+            StoredResult {
+                page,
+                at: std::time::Instant::now(),
+            },
+        ));
         while self.entries.len() > RESULT_STORE_CAP {
             self.entries.remove(0);
         }
@@ -238,24 +245,24 @@ impl ResultStore {
 }
 
 pub struct Engine {
-    fetcher:            Arc<dyn Fetcher>,
-    provider:           Box<dyn SearchProvider>,
-    cache:              Option<Arc<Cache>>,
-    embedder:           Option<Arc<dyn Embedder>>,
-    distiller:          Option<Arc<dyn Distiller>>,
+    fetcher: Arc<dyn Fetcher>,
+    provider: Box<dyn SearchProvider>,
+    cache: Option<Arc<Cache>>,
+    embedder: Option<Arc<dyn Embedder>>,
+    distiller: Option<Arc<dyn Distiller>>,
     /// The background-sweep distiller (`OCCIPITAL_AUTO_DISTILL`) — may differ
     /// from `distiller` (`local` pins it to Ollama-only). `None` = auto off.
-    auto_distiller:     Option<Arc<dyn Distiller>>,
+    auto_distiller: Option<Arc<dyn Distiller>>,
     /// Rolling-24h distillation budget for the background sweep (0 = uncapped).
-    auto_cap:           usize,
-    top_n:              usize,
-    fresh_ttl_secs:     u64,
+    auto_cap: usize,
+    top_n: usize,
+    fresh_ttl_secs: u64,
     decay_half_life_secs: u64,
-    gc_min_salience:    f32,
-    gc_min_age_secs:    u64,
-    snapshot_ttl_secs:  u64,
+    gc_min_salience: f32,
+    gc_min_age_secs: u64,
+    snapshot_ttl_secs: u64,
     /// In-memory POST-result pages, keyed by `result:<hash>` handle.
-    results:            std::sync::Mutex<ResultStore>,
+    results: std::sync::Mutex<ResultStore>,
 }
 
 impl Engine {
@@ -332,13 +339,22 @@ impl Engine {
         self
     }
 
-    pub fn with_auto_distiller(mut self, distiller: Option<Arc<dyn Distiller>>, cap: usize) -> Self {
+    pub fn with_auto_distiller(
+        mut self,
+        distiller: Option<Arc<dyn Distiller>>,
+        cap: usize,
+    ) -> Self {
         self.auto_distiller = distiller;
         self.auto_cap = cap;
         self
     }
 
-    pub fn with_gc_params(mut self, half_life_secs: u64, min_salience: f32, min_age_secs: u64) -> Self {
+    pub fn with_gc_params(
+        mut self,
+        half_life_secs: u64,
+        min_salience: f32,
+        min_age_secs: u64,
+    ) -> Self {
         self.decay_half_life_secs = half_life_secs;
         self.gc_min_salience = min_salience;
         self.gc_min_age_secs = min_age_secs;
@@ -353,8 +369,17 @@ impl Engine {
     /// raw-HTML snapshot (the interaction working memory), and (if embeddings
     /// are on) its vector. No-op without a cache. Sync — never holds a lock
     /// across await.
-    fn index(&self, page: &Page, html: &str, etag: Option<&str>, last_modified: Option<&str>, pinned: bool) -> anyhow::Result<()> {
-        let Some(cache) = &self.cache else { return Ok(()) };
+    fn index(
+        &self,
+        page: &Page,
+        html: &str,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+        pinned: bool,
+    ) -> anyhow::Result<()> {
+        let Some(cache) = &self.cache else {
+            return Ok(());
+        };
         cache.put_page(page, etag, last_modified, pinned)?;
         if let Err(e) = cache.put_snapshot(&page.url, html) {
             tracing::warn!("snapshot store failed for {}: {e}", page.url);
@@ -373,7 +398,8 @@ impl Engine {
     }
 
     fn is_fresh(&self, fetched_at: DateTime<Utc>) -> bool {
-        Utc::now().signed_duration_since(fetched_at) < chrono::Duration::seconds(self.fresh_ttl_secs as i64)
+        Utc::now().signed_duration_since(fetched_at)
+            < chrono::Duration::seconds(self.fresh_ttl_secs as i64)
     }
 
     /// Search the web, cache-first. Returns `(results, from_cache)`. A re-asked
@@ -400,7 +426,10 @@ impl Engine {
                 }
             }
         }
-        let results = self.provider.search(self.fetcher.as_ref(), query, n).await?;
+        let results = self
+            .provider
+            .search(self.fetcher.as_ref(), query, n)
+            .await?;
         if let Some(cache) = &self.cache {
             cache.put_search(&key, query, &results)?;
         }
@@ -450,9 +479,16 @@ impl Engine {
                     }
                     return Ok((row.page.clone(), true));
                 }
-                let page = extract_response(&resp.body, &resp.final_url, resp.content_type.as_deref());
+                let page =
+                    extract_response(&resp.body, &resp.final_url, resp.content_type.as_deref());
                 let html = String::from_utf8_lossy(&resp.body);
-                self.index(&page, &html, resp.etag.as_deref(), resp.last_modified.as_deref(), row.pinned)?;
+                self.index(
+                    &page,
+                    &html,
+                    resp.etag.as_deref(),
+                    resp.last_modified.as_deref(),
+                    row.pinned,
+                )?;
                 return Ok((page, false));
             }
         }
@@ -462,7 +498,13 @@ impl Engine {
         let page = extract_response(&resp.body, &resp.final_url, resp.content_type.as_deref());
         let html = String::from_utf8_lossy(&resp.body);
         let pinned = existing.as_ref().map(|r| r.pinned).unwrap_or(false);
-        self.index(&page, &html, resp.etag.as_deref(), resp.last_modified.as_deref(), pinned)?;
+        self.index(
+            &page,
+            &html,
+            resp.etag.as_deref(),
+            resp.last_modified.as_deref(),
+            pinned,
+        )?;
         Ok((page, false))
     }
 
@@ -471,7 +513,13 @@ impl Engine {
         let resp = self.fetcher.get(url).await?;
         let page = extract_response(&resp.body, &resp.final_url, resp.content_type.as_deref());
         let html = String::from_utf8_lossy(&resp.body);
-        self.index(&page, &html, resp.etag.as_deref(), resp.last_modified.as_deref(), true)?;
+        self.index(
+            &page,
+            &html,
+            resp.etag.as_deref(),
+            resp.last_modified.as_deref(),
+            true,
+        )?;
         Ok(page)
     }
 
@@ -503,7 +551,10 @@ impl Engine {
     fn store_result(&self, source_url: &str, form_idx: usize, page: &Page) -> String {
         let key = format!("{source_url}|{form_idx}|{}", page.content_hash);
         let handle = format!("result:{}", crate::extract::fnv1a_hex(key.as_bytes()));
-        self.results.lock().expect("result store lock").put(handle.clone(), page.clone());
+        self.results
+            .lock()
+            .expect("result store lock")
+            .put(handle.clone(), page.clone());
         handle
     }
 
@@ -519,7 +570,11 @@ impl Engine {
                 .links
                 .iter()
                 .enumerate()
-                .map(|(i, l)| IndexedLink { idx: i + 1, text: l.text.clone(), url: l.url.clone() })
+                .map(|(i, l)| IndexedLink {
+                    idx: i + 1,
+                    text: l.text.clone(),
+                    url: l.url.clone(),
+                })
                 .collect(),
             forms: page.forms,
             url: page.url,
@@ -542,7 +597,11 @@ impl Engine {
             ElementSel::Link(n) => {
                 let (page, _) = self.resolve_source(url).await?;
                 let link = page.links.get(n - 1).ok_or_else(|| {
-                    anyhow::anyhow!("no link #{n} on {} ({} links in the registry — see web_dom)", page.url, page.links.len())
+                    anyhow::anyhow!(
+                        "no link #{n} on {} ({} links in the registry — see web_dom)",
+                        page.url,
+                        page.links.len()
+                    )
                 })?;
                 let (target, from_cache) = self.fetch(&link.url, false).await?;
                 Ok(ClickReport {
@@ -584,9 +643,17 @@ impl Engine {
         overrides: &[(String, String)],
     ) -> anyhow::Result<SubmitReport> {
         let (page, _) = self.resolve_source(url).await?;
-        let form = page.forms.iter().find(|f| f.idx == form_idx).ok_or_else(|| {
-            anyhow::anyhow!("no form #{form_idx} on {} ({} forms in the registry — see web_dom)", page.url, page.forms.len())
-        })?;
+        let form = page
+            .forms
+            .iter()
+            .find(|f| f.idx == form_idx)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "no form #{form_idx} on {} ({} forms in the registry — see web_dom)",
+                    page.url,
+                    page.forms.len()
+                )
+            })?;
 
         // A GET form with zero NAMED fields cannot carry data by construction
         // — the submission collapses to a bare GET of the action, and the
@@ -609,8 +676,12 @@ impl Engine {
         // a typo — refuse rather than silently misfire.
         for (name, _) in overrides {
             if !form.fields.iter().any(|f| &f.name == name) {
-                let known: Vec<&str> = form.fields.iter()
-                    .filter(|f| !f.name.is_empty()).map(|f| f.name.as_str()).collect();
+                let known: Vec<&str> = form
+                    .fields
+                    .iter()
+                    .filter(|f| !f.name.is_empty())
+                    .map(|f| f.name.as_str())
+                    .collect();
                 anyhow::bail!("form #{form_idx} has no field named {name:?} (fields: {known:?})");
             }
         }
@@ -619,7 +690,11 @@ impl Engine {
         // value > empty. An overridden name is sent once (radio groups repeat
         // names in the registry).
         let override_of = |name: &str| {
-            overrides.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+            overrides
+                .iter()
+                .rev()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
         };
         let mut sent_names: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut pairs: Vec<(String, String)> = Vec::new();
@@ -641,8 +716,12 @@ impl Engine {
         let sent: Vec<SentField> = pairs
             .iter()
             .map(|(n, v)| SentField {
-                name:  n.clone(),
-                value: if redact.contains(n) { "•••".to_string() } else { v.clone() },
+                name: n.clone(),
+                value: if redact.contains(n) {
+                    "•••".to_string()
+                } else {
+                    v.clone()
+                },
             })
             .collect();
 
@@ -651,8 +730,12 @@ impl Engine {
             let body = url::form_urlencoded::Serializer::new(String::new())
                 .extend_pairs(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())))
                 .finish();
-            let resp = self.fetcher.request(HttpRequest::post_form(&action, body.into_bytes())).await?;
-            let result = extract_response(&resp.body, &resp.final_url, resp.content_type.as_deref());
+            let resp = self
+                .fetcher
+                .request(HttpRequest::post_form(&action, body.into_bytes()))
+                .await?;
+            let result =
+                extract_response(&resp.body, &resp.final_url, resp.content_type.as_deref());
             // The result stays out of the durable cache (a POST is not
             // reproducible from its URL) but goes into the in-memory result
             // store, so the NEXT verb can address its ordinals via the handle
@@ -697,7 +780,9 @@ impl Engine {
 
     /// Whether a snapshot exists for `url` and is inside the snapshot TTL.
     fn snapshot_fresh(&self, url: &str) -> anyhow::Result<bool> {
-        let Some(cache) = &self.cache else { return Ok(false) };
+        let Some(cache) = &self.cache else {
+            return Ok(false);
+        };
         Ok(match cache.get_snapshot(url)? {
             Some((_, ts)) => {
                 Utc::now().signed_duration_since(ts)
@@ -711,12 +796,18 @@ impl Engine {
     /// when embeddings are on, FTS5 keyword otherwise. Relevance is scaled by a
     /// **disuse decay** factor, so a stale, long-unread page sinks beneath a
     /// fresher one of equal relevance. Returns ranked hits.
-    pub async fn recall(&self, query: &str, limit: Option<usize>) -> anyhow::Result<Vec<RecallHit>> {
+    pub async fn recall(
+        &self,
+        query: &str,
+        limit: Option<usize>,
+    ) -> anyhow::Result<Vec<RecallHit>> {
         if query.trim().is_empty() {
             anyhow::bail!("empty query");
         }
         let n = limit.unwrap_or(self.top_n).clamp(1, 50);
-        let Some(cache) = &self.cache else { return Ok(Vec::new()) };
+        let Some(cache) = &self.cache else {
+            return Ok(Vec::new());
+        };
 
         let now = Utc::now();
         let half = self.decay_half_life_secs as f64;
@@ -804,7 +895,9 @@ impl Engine {
             anyhow::bail!(if cache.get_page(url)?.is_some() {
                 format!("page is cached but not distilled — web_distill {url} first; relate walks curated knowledge only")
             } else {
-                format!("{url} is not in the reading cache — web_fetch it, web_distill it, then relate")
+                format!(
+                    "{url} is not in the reading cache — web_fetch it, web_distill it, then relate"
+                )
             });
         };
         let n = limit.unwrap_or(DEFAULT_RELATED).clamp(1, 20);
@@ -853,19 +946,23 @@ impl Engine {
                 if let Some(d) = cache.get_distillation(&page.url)? {
                     if d.content_hash == page.content_hash {
                         distilled.push(DistilledPage {
-                            url:        page.url.clone(),
-                            title:      page.title,
-                            summary:    d.summary,
+                            url: page.url.clone(),
+                            title: page.title,
+                            summary: d.summary,
                             key_points: d.key_points,
-                            entities:   d.entities,
-                            tags:       d.tags,
-                            model:      d.model.unwrap_or_default(),
-                            backend:    "cache".into(),
+                            entities: d.entities,
+                            tags: d.tags,
+                            model: d.model.unwrap_or_default(),
+                            backend: "cache".into(),
                             from_cache: true,
-                            related:    inline_related(cache, &page.url),
+                            related: inline_related(cache, &page.url),
                         });
                         let remaining = cache.undistilled_count()?;
-                        return Ok(DistillReport { distilled, failed, remaining });
+                        return Ok(DistillReport {
+                            distilled,
+                            failed,
+                            remaining,
+                        });
                     }
                 }
                 vec![page.url]
@@ -878,7 +975,11 @@ impl Engine {
         failed.append(&mut errs);
 
         let remaining = cache.undistilled_count()?;
-        Ok(DistillReport { distilled, failed, remaining })
+        Ok(DistillReport {
+            distilled,
+            failed,
+            remaining,
+        })
     }
 
     /// One background auto-curation sweep (the resident servers call this on an
@@ -886,15 +987,23 @@ impl Engine {
     /// no cache, the rolling-24h budget spent, or no pending pages. The batch is
     /// bounded by the sweep default AND the remaining budget.
     pub async fn auto_distill_tick(&self) -> anyhow::Result<Option<DistillReport>> {
-        let Some(distiller) = &self.auto_distiller else { return Ok(None) };
-        let Some(cache) = &self.cache else { return Ok(None) };
+        let Some(distiller) = &self.auto_distiller else {
+            return Ok(None);
+        };
+        let Some(cache) = &self.cache else {
+            return Ok(None);
+        };
 
         let batch = if self.auto_cap == 0 {
             DEFAULT_DISTILL_SWEEP
         } else {
             let spent = cache.distilled_since(Utc::now() - chrono::Duration::hours(24))?;
             if spent >= self.auto_cap {
-                tracing::debug!(spent, cap = self.auto_cap, "auto-distill budget spent — pausing");
+                tracing::debug!(
+                    spent,
+                    cap = self.auto_cap,
+                    "auto-distill budget spent — pausing"
+                );
                 return Ok(None);
             }
             DEFAULT_DISTILL_SWEEP.min(self.auto_cap - spent)
@@ -906,7 +1015,11 @@ impl Engine {
         }
         let (distilled, failed) = distill_targets(cache, distiller.as_ref(), targets).await?;
         let remaining = cache.undistilled_count()?;
-        Ok(Some(DistillReport { distilled, failed, remaining }))
+        Ok(Some(DistillReport {
+            distilled,
+            failed,
+            remaining,
+        }))
     }
 
     /// Whether LLM curation is active (a distiller is configured).
@@ -925,7 +1038,9 @@ impl Engine {
     /// are older than the min-age. Pinned pages and recent fetches always
     /// survive. Returns the number pruned.
     pub fn gc(&self) -> anyhow::Result<usize> {
-        let Some(cache) = &self.cache else { return Ok(0) };
+        let Some(cache) = &self.cache else {
+            return Ok(0);
+        };
         // Snapshots are working memory on a much shorter clock than pages —
         // expire them first, silently (they are not knowledge being forgotten).
         match cache.gc_snapshots(self.snapshot_ttl_secs) {
@@ -1007,24 +1122,29 @@ async fn distill_targets(
     let mut distilled = Vec::new();
     let mut failed = Vec::new();
     for target in targets {
-        let Some(row) = cache.get_page(&target)? else { continue };
+        let Some(row) = cache.get_page(&target)? else {
+            continue;
+        };
         match distiller.distill_page(&row.page).await {
             Ok(d) => {
                 cache.put_distillation(&target, &d, &row.page.content_hash)?;
                 distilled.push(DistilledPage {
-                    url:        target.clone(),
-                    title:      row.page.title,
-                    summary:    d.summary,
+                    url: target.clone(),
+                    title: row.page.title,
+                    summary: d.summary,
                     key_points: d.key_points,
-                    entities:   d.entities,
-                    tags:       d.tags,
-                    model:      d.model,
-                    backend:    d.backend.to_string(),
+                    entities: d.entities,
+                    tags: d.tags,
+                    model: d.model,
+                    backend: d.backend.to_string(),
                     from_cache: false,
-                    related:    inline_related(cache, &target),
+                    related: inline_related(cache, &target),
                 });
             }
-            Err(e) => failed.push(DistillFailure { url: target, error: e.to_string() }),
+            Err(e) => failed.push(DistillFailure {
+                url: target,
+                error: e.to_string(),
+            }),
         }
     }
     Ok((distilled, failed))
@@ -1067,26 +1187,49 @@ mod tests {
 
     /// Counts every network call, and can simulate a 304 on a conditional GET.
     struct Counting {
-        body:           Vec<u8>,
-        calls:          AtomicUsize,
+        body: Vec<u8>,
+        calls: AtomicUsize,
         conditional_304: bool,
-        content_type:   Option<String>,
+        content_type: Option<String>,
     }
     impl Counting {
         fn new(body: &str) -> Arc<Self> {
-            Arc::new(Self { body: body.as_bytes().to_vec(), calls: AtomicUsize::new(0), conditional_304: false, content_type: None })
+            Arc::new(Self {
+                body: body.as_bytes().to_vec(),
+                calls: AtomicUsize::new(0),
+                conditional_304: false,
+                content_type: None,
+            })
         }
         fn with_304(body: &str) -> Arc<Self> {
-            Arc::new(Self { body: body.as_bytes().to_vec(), calls: AtomicUsize::new(0), conditional_304: true, content_type: None })
+            Arc::new(Self {
+                body: body.as_bytes().to_vec(),
+                calls: AtomicUsize::new(0),
+                conditional_304: true,
+                content_type: None,
+            })
         }
         fn with_content_type(body: &str, ct: &str) -> Arc<Self> {
-            Arc::new(Self { body: body.as_bytes().to_vec(), calls: AtomicUsize::new(0), conditional_304: false, content_type: Some(ct.into()) })
+            Arc::new(Self {
+                body: body.as_bytes().to_vec(),
+                calls: AtomicUsize::new(0),
+                conditional_304: false,
+                content_type: Some(ct.into()),
+            })
         }
         fn calls(&self) -> usize {
             self.calls.load(Ordering::SeqCst)
         }
         fn resp(&self, url: &str, status: u16, body: Vec<u8>) -> FetchResponse {
-            FetchResponse { final_url: url.into(), status, content_type: self.content_type.clone(), etag: Some("v1".into()), last_modified: None, body, source: Source::Network }
+            FetchResponse {
+                final_url: url.into(),
+                status,
+                content_type: self.content_type.clone(),
+                etag: Some("v1".into()),
+                last_modified: None,
+                body,
+                source: Source::Network,
+            }
         }
     }
     #[async_trait]
@@ -1095,7 +1238,12 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             Ok(self.resp(url, 200, self.body.clone()))
         }
-        async fn get_conditional(&self, url: &str, _e: Option<&str>, _l: Option<&str>) -> anyhow::Result<FetchResponse> {
+        async fn get_conditional(
+            &self,
+            url: &str,
+            _e: Option<&str>,
+            _l: Option<&str>,
+        ) -> anyhow::Result<FetchResponse> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if self.conditional_304 {
                 Ok(self.resp(url, 304, Vec::new()))
@@ -1110,7 +1258,8 @@ mod tests {
         Engine::with_parts(fetcher, Box::new(DuckDuckGo), Some(cache), 5, ttl)
     }
 
-    const HTML: &str = "<html><head><title>T</title></head><body><main><h1>H</h1><p>b</p></main></body></html>";
+    const HTML: &str =
+        "<html><head><title>T</title></head><body><main><h1>H</h1><p>b</p></main></body></html>";
 
     #[tokio::test]
     async fn second_fetch_is_served_from_cache() {
@@ -1198,8 +1347,12 @@ mod tests {
         async fn get(&self, url: &str) -> anyhow::Result<FetchResponse> {
             self.gets.lock().unwrap().push(url.to_string());
             Ok(FetchResponse {
-                final_url: url.to_string(), status: 200, content_type: None,
-                etag: None, last_modified: None, body: self.body.clone(),
+                final_url: url.to_string(),
+                status: 200,
+                content_type: None,
+                etag: None,
+                last_modified: None,
+                body: self.body.clone(),
                 source: Source::Network,
             })
         }
@@ -1207,8 +1360,12 @@ mod tests {
             let url = req.url.clone();
             self.reqs.lock().unwrap().push(req);
             Ok(FetchResponse {
-                final_url: url, status: 200, content_type: None,
-                etag: None, last_modified: None, body: self.post_body.clone(),
+                final_url: url,
+                status: 200,
+                content_type: None,
+                etag: None,
+                last_modified: None,
+                body: self.post_body.clone(),
                 source: Source::Network,
             })
         }
@@ -1245,11 +1402,22 @@ mod tests {
         let report = e.click("https://e.test/f", "link:2").await.unwrap();
         assert_eq!(report.target_url, "https://e.test/b");
         assert_eq!(report.source_url, "https://e.test/f");
-        assert_eq!(f.gets(), vec!["https://e.test/f", "https://e.test/b"], "source + one polite GET");
+        assert_eq!(
+            f.gets(),
+            vec!["https://e.test/f", "https://e.test/b"],
+            "source + one polite GET"
+        );
 
-        let err = e.click("https://e.test/f", "link:9").await.unwrap_err().to_string();
+        let err = e
+            .click("https://e.test/f", "link:9")
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no link #9"), "got: {err}");
-        assert!(err.contains("2 links"), "tells the agent the registry size: {err}");
+        assert!(
+            err.contains("2 links"),
+            "tells the agent the registry size: {err}"
+        );
     }
 
     #[tokio::test]
@@ -1296,7 +1464,10 @@ mod tests {
         assert_eq!(reqs[0].headers[0].1, "application/x-www-form-urlencoded");
         assert!(reqs[0].robots, "form POST is robots-gated");
         let body = String::from_utf8(reqs[0].body.clone().unwrap()).unwrap();
-        assert_eq!(body, "csrf=tok123&user=andre&pw=s3cret", "hidden state verbatim, field order kept");
+        assert_eq!(
+            body, "csrf=tok123&user=andre&pw=s3cret",
+            "hidden state verbatim, field order kept"
+        );
 
         // Only the source page is in the cache — the POST result never lands.
         assert_eq!(e.stats().unwrap().pages, 1);
@@ -1318,7 +1489,10 @@ mod tests {
             .to_string();
         assert!(err.contains("no field named \"qq\""), "got: {err}");
         assert!(err.contains("\"q\""), "lists the real fields: {err}");
-        assert!(f.reqs().is_empty() && f.gets().len() == 1, "nothing was submitted");
+        assert!(
+            f.reqs().is_empty() && f.gets().len() == 1,
+            "nothing was submitted"
+        );
     }
 
     #[tokio::test]
@@ -1329,7 +1503,10 @@ mod tests {
         assert_eq!(report.target_url, "https://e.test/login");
         assert_eq!(report.status, Some(200));
         let body = String::from_utf8(f.reqs()[0].body.clone().unwrap()).unwrap();
-        assert_eq!(body, "csrf=tok123&user=andre&pw=", "current values, hidden verbatim");
+        assert_eq!(
+            body, "csrf=tok123&user=andre&pw=",
+            "current values, hidden verbatim"
+        );
     }
 
     /// A POST-result SERP: 3 result links + Previous/Next POST pagination
@@ -1380,7 +1557,11 @@ mod tests {
         assert!(click.handle.is_none(), "a followed link needs no handle");
 
         // An unknown/expired handle fails honestly, with the way out.
-        let err = e.dom("result:deadbeef00000000", false).await.unwrap_err().to_string();
+        let err = e
+            .dom("result:deadbeef00000000", false)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("result handle"), "got: {err}");
         assert!(err.contains("GET URL"), "points at the workaround: {err}");
     }
@@ -1400,12 +1581,24 @@ mod tests {
         // The old behaviour re-fetched the page and returned it as a
         // "result" — an affirmative false answer. Now: honest refusal,
         // and no second fetch happens at all.
-        let err = e.submit("https://e.test/d", 1, &[]).await.unwrap_err().to_string();
+        let err = e
+            .submit("https://e.test/d", 1, &[])
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no named fields"), "got: {err}");
-        assert_eq!(f.gets().len(), 1, "refusal makes no second fetch (the no-op did)");
+        assert_eq!(
+            f.gets().len(),
+            1,
+            "refusal makes no second fetch (the no-op did)"
+        );
 
         // click form:N routes through submit — same refusal.
-        let err = e.click("https://e.test/d", "form:1").await.unwrap_err().to_string();
+        let err = e
+            .click("https://e.test/d", "form:1")
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no named fields"), "got: {err}");
 
         // An empty-field POST is a deliberate act with a live status —
@@ -1430,13 +1623,24 @@ mod tests {
         assert!(!c1);
         assert_eq!(p1.source_format.as_deref(), Some("markdown"));
         assert_eq!(p1.title.as_deref(), Some("Get Started"));
-        assert!(p1.markdown.contains("\n\n- [step one]"), "structure verbatim: {}", p1.markdown);
-        assert_eq!(p1.links[0].url, "https://docs.test/docs/one/", "md links resolved");
+        assert!(
+            p1.markdown.contains("\n\n- [step one]"),
+            "structure verbatim: {}",
+            p1.markdown
+        );
+        assert_eq!(
+            p1.links[0].url, "https://docs.test/docs/one/",
+            "md links resolved"
+        );
 
         // The cache hit serves the same provenance (src_fmt column).
         let (p2, c2) = e.fetch("https://docs.test/index.md", false).await.unwrap();
         assert!(c2, "second read is the cache");
-        assert_eq!(p2.source_format.as_deref(), Some("markdown"), "provenance survives the cache");
+        assert_eq!(
+            p2.source_format.as_deref(),
+            Some("markdown"),
+            "provenance survives the cache"
+        );
         assert_eq!(p2.markdown, p1.markdown);
     }
 
@@ -1461,7 +1665,13 @@ mod tests {
             source_format: None,
         };
         cache.put_page(&flat, None, None, false).unwrap();
-        let e = Engine::with_parts(f.clone(), Box::new(DuckDuckGo), Some(cache.clone()), 5, 3600);
+        let e = Engine::with_parts(
+            f.clone(),
+            Box::new(DuckDuckGo),
+            Some(cache.clone()),
+            5,
+            3600,
+        );
 
         // Within TTL, yet the flat row is a MISS and re-read live — one full
         // GET, deliberately not conditional (a 304 would keep the flat body).
@@ -1469,17 +1679,28 @@ mod tests {
         assert!(!from_cache, "legacy flat row must not serve from cache");
         assert_eq!(f.calls(), 1, "exactly one live GET heals it");
         assert_eq!(p.source_format.as_deref(), Some("markdown"));
-        assert!(p.markdown.contains("\n\n- [one]"), "structure restored: {}", p.markdown);
+        assert!(
+            p.markdown.contains("\n\n- [one]"),
+            "structure restored: {}",
+            p.markdown
+        );
 
         // Healed: the next read is a normal cache hit, no further network.
         let (p2, c2) = e.fetch("https://docs.test/index.md", false).await.unwrap();
         assert!(c2);
         assert_eq!(f.calls(), 1);
-        assert_eq!(p2.source_format.as_deref(), Some("markdown"), "provenance persisted");
+        assert_eq!(
+            p2.source_format.as_deref(),
+            Some("markdown"),
+            "provenance persisted"
+        );
 
         // An html-URL row with absent source_format is BY DESIGN (the
         // extractor path never sets it) — normal cache behaviour, untouched.
-        let html_row = Page { url: "https://docs.test/page".into(), ..flat.clone() };
+        let html_row = Page {
+            url: "https://docs.test/page".into(),
+            ..flat.clone()
+        };
         cache.put_page(&html_row, None, None, false).unwrap();
         let (_p3, c3) = e.fetch("https://docs.test/page", false).await.unwrap();
         assert!(c3, "html rows are not suspects");
@@ -1515,7 +1736,13 @@ mod tests {
     async fn dom_fetches_an_uncached_url_and_reports_expired_snapshots() {
         let f = Counting::new(FORM_HTML);
         let cache = Arc::new(Cache::open_in_memory().unwrap());
-        let e = Engine::with_parts(f.clone(), Box::new(DuckDuckGo), Some(cache.clone()), 5, 3600);
+        let e = Engine::with_parts(
+            f.clone(),
+            Box::new(DuckDuckGo),
+            Some(cache.clone()),
+            5,
+            3600,
+        );
 
         let view = e.dom("https://e.test/", false).await.unwrap();
         assert!(!view.from_cache, "uncached URL is fetched (read-through)");
@@ -1536,8 +1763,14 @@ mod tests {
         let f = Counting::new(HTML);
         let e = engine(f.clone(), 3600);
         e.save("https://e.test/").await.unwrap();
-        assert!(e.forget("https://e.test/").unwrap(), "saved page can be forgotten");
-        assert!(!e.forget("https://e.test/").unwrap(), "second forget is a no-op");
+        assert!(
+            e.forget("https://e.test/").unwrap(),
+            "saved page can be forgotten"
+        );
+        assert!(
+            !e.forget("https://e.test/").unwrap(),
+            "second forget is a no-op"
+        );
     }
 
     // ---- recall ----------------------------------------------------------
@@ -1572,8 +1805,14 @@ mod tests {
                 cache.put_embedding(url, &e.embed(body).unwrap()).unwrap();
             }
         }
-        Engine::with_parts(Counting::new(""), Box::new(DuckDuckGo), Some(cache), 5, 3600)
-            .with_embedder(embedder)
+        Engine::with_parts(
+            Counting::new(""),
+            Box::new(DuckDuckGo),
+            Some(cache),
+            5,
+            3600,
+        )
+        .with_embedder(embedder)
     }
 
     #[tokio::test]
@@ -1581,14 +1820,26 @@ mod tests {
         let emb: Arc<dyn Embedder> = Arc::new(BagOfWordsEmbedder::new());
         let e = recall_engine(
             &[
-                ("https://e.test/rust", "rust async await tokio runtime concurrency"),
-                ("https://e.test/bread", "sourdough bread baking flour yeast oven"),
+                (
+                    "https://e.test/rust",
+                    "rust async await tokio runtime concurrency",
+                ),
+                (
+                    "https://e.test/bread",
+                    "sourdough bread baking flour yeast oven",
+                ),
             ],
             Some(emb),
         );
         let hits = e.recall("async rust tokio", Some(2)).await.unwrap();
-        assert_eq!(hits[0].url, "https://e.test/rust", "most similar page ranks first");
-        assert!(hits[0].score.unwrap() > hits[1].score.unwrap(), "scored, descending");
+        assert_eq!(
+            hits[0].url, "https://e.test/rust",
+            "most similar page ranks first"
+        );
+        assert!(
+            hits[0].score.unwrap() > hits[1].score.unwrap(),
+            "scored, descending"
+        );
     }
 
     #[tokio::test]
@@ -1603,7 +1854,10 @@ mod tests {
         let hits = e.recall("rust language", Some(5)).await.unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].url, "https://e.test/rust");
-        assert!(hits[0].score.is_none(), "keyword recall has no cosine score");
+        assert!(
+            hits[0].score.is_none(),
+            "keyword recall has no cosine score"
+        );
     }
 
     // ---- distillation (knowledge hub) -------------------------------------
@@ -1613,14 +1867,20 @@ mod tests {
     /// A canned distiller that counts LLM calls and can fail on demand.
     struct MockDistiller {
         calls: AtomicUsize,
-        fail:  bool,
+        fail: bool,
     }
     impl MockDistiller {
         fn new() -> Arc<Self> {
-            Arc::new(Self { calls: AtomicUsize::new(0), fail: false })
+            Arc::new(Self {
+                calls: AtomicUsize::new(0),
+                fail: false,
+            })
         }
         fn failing() -> Arc<Self> {
-            Arc::new(Self { calls: AtomicUsize::new(0), fail: true })
+            Arc::new(Self {
+                calls: AtomicUsize::new(0),
+                fail: true,
+            })
         }
         fn calls(&self) -> usize {
             self.calls.load(Ordering::SeqCst)
@@ -1634,12 +1894,12 @@ mod tests {
                 anyhow::bail!("model unreachable");
             }
             Ok(Distillation {
-                summary:    format!("Distilled: {}", page.title.as_deref().unwrap_or("?")),
+                summary: format!("Distilled: {}", page.title.as_deref().unwrap_or("?")),
                 key_points: vec!["a key point".into()],
-                entities:   vec!["Entity".into()],
-                tags:       vec!["tag1".into(), "tag2".into()],
-                model:      "mock".into(),
-                backend:    "ollama",
+                entities: vec!["Entity".into()],
+                tags: vec!["tag1".into(), "tag2".into()],
+                model: "mock".into(),
+                backend: "ollama",
             })
         }
     }
@@ -1728,8 +1988,16 @@ mod tests {
 
         // Whichever page distilled second saw the first as an inline neighbour
         // (the first had an empty store to relate against).
-        let with_rel: Vec<_> = report.distilled.iter().filter(|d| !d.related.is_empty()).collect();
-        assert_eq!(with_rel.len(), 1, "second distillation carries its neighbour inline");
+        let with_rel: Vec<_> = report
+            .distilled
+            .iter()
+            .filter(|d| !d.related.is_empty())
+            .collect();
+        assert_eq!(
+            with_rel.len(),
+            1,
+            "second distillation carries its neighbour inline"
+        );
         assert_eq!(with_rel[0].related[0].shared_entities, vec!["Entity"]);
 
         // The standalone verb sees the tie from both directions.
@@ -1747,12 +2015,20 @@ mod tests {
         let e = engine(Counting::new(HTML), 3600).with_distiller(Some(MockDistiller::new()));
 
         // Never fetched → say the page isn't in the cache at all.
-        let err = e.related("https://e.test/nope", None).await.unwrap_err().to_string();
+        let err = e
+            .related("https://e.test/nope", None)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("not in the reading cache"), "got: {err}");
 
         // Cached but never curated → say distillation is the missing step.
         e.fetch("https://e.test/a", false).await.unwrap();
-        let err = e.related("https://e.test/a", None).await.unwrap_err().to_string();
+        let err = e
+            .related("https://e.test/a", None)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("not distilled"), "got: {err}");
 
         // Distilled but alone → an empty neighbourhood with the total that
@@ -1818,9 +2094,17 @@ mod tests {
     fn engine_and_cache(pages: &[(&str, &str)]) -> (Engine, Arc<Cache>) {
         let cache = Arc::new(Cache::open_in_memory().unwrap());
         for (url, body) in pages {
-            cache.put_page(&mkpage(url, body), None, None, false).unwrap();
+            cache
+                .put_page(&mkpage(url, body), None, None, false)
+                .unwrap();
         }
-        let engine = Engine::with_parts(Counting::new(""), Box::new(DuckDuckGo), Some(cache.clone()), 5, 3600);
+        let engine = Engine::with_parts(
+            Counting::new(""),
+            Box::new(DuckDuckGo),
+            Some(cache.clone()),
+            5,
+            3600,
+        );
         (engine, cache)
     }
 
@@ -1840,8 +2124,14 @@ mod tests {
         let pruned = e.gc().unwrap();
         assert_eq!(pruned, 1, "only the stale, unpinned page is pruned");
         assert!(cache.get_page("https://e.test/stale").unwrap().is_none());
-        assert!(cache.get_page("https://e.test/pinned").unwrap().is_some(), "pinned survives decay");
-        assert!(cache.get_page("https://e.test/fresh").unwrap().is_some(), "fresh survives");
+        assert!(
+            cache.get_page("https://e.test/pinned").unwrap().is_some(),
+            "pinned survives decay"
+        );
+        assert!(
+            cache.get_page("https://e.test/fresh").unwrap().is_some(),
+            "fresh survives"
+        );
     }
 
     #[tokio::test]
@@ -1856,6 +2146,9 @@ mod tests {
         let e = e.with_gc_params(86_400, 0.15, 3_600); // sharp 1-day half-life
         let hits = e.recall("rust", Some(2)).await.unwrap();
         assert_eq!(hits.len(), 2);
-        assert_eq!(hits[0].url, "https://e.test/new", "the fresher page ranks first");
+        assert_eq!(
+            hits[0].url, "https://e.test/new",
+            "the fresher page ranks first"
+        );
     }
 }
